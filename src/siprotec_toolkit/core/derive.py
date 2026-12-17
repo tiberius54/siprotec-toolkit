@@ -20,6 +20,7 @@ manual_refs come from a search callback, normally knowledge.manuals.search.
 
 from __future__ import annotations
 
+import re
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
 from typing import Callable
@@ -89,12 +90,68 @@ _DEVICE_LEVEL = {  # setting paths outside any function group -> DIGSI editor
 }
 
 
-def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None) -> list[_Step]:
+def _type_names(dev: Device) -> tuple[dict[str, str], dict[tuple[str, str], str]]:
+    """Instance names -> type-based names that survive renaming, e.g. "PCB101 PROT" -> "FGType_StandardUI#1"."""
+    fgs: dict[str, str] = {}
+    fns: dict[tuple[str, str], str] = {}
+    count: dict[str, int] = defaultdict(int)
+    for fg in dev.function_groups:
+        count[fg.lib_type] += 1
+        fgs[fg.name] = f"{fg.lib_type}#{count[fg.lib_type]}"
+        fcount: dict[str, int] = defaultdict(int)
+        for f in fg.functions:
+            fcount[f.lib_type] += 1
+            fns[(fg.name, f.name)] = f"{f.lib_type}#{fcount[f.lib_type]}"
+    return fgs, fns
+
+
+def setting_identity(st: Setting, dev: Device) -> str:
+    """A setting's identity across two devices of the same type, independent of renamed groups and functions.
+
+    visibleUniqueId changes with function instance numbers, so a blank device
+    and a finished one rarely share ids for function settings.
+    """
+    fgs, fns = _type_names(dev)
+    parts = st.path.split(" > ")
+    if parts and parts[0] in fgs:
+        head = [fgs[parts[0]]]
+        rest = parts[1:]
+        if rest and (parts[0], rest[0]) in fns:
+            head.append(fns[(parts[0], rest[0])])
+            rest = rest[1:]
+        parts = head + rest
+    return " > ".join(parts) + "/" + st.internal
+
+
+_INSTANCE = re.compile(r"(FNType_[^#>/]+)#\d+")
+
+
+def _first_instance(identity: str) -> str:
+    """Same identity on the first instance of that function type: a new second CT takes its defaults from the first."""
+    return _INSTANCE.sub(r"\1#1", identity)
+
+
+def _baseline_index(baseline: TeaX, baseline_dev: Device | None) -> dict[str, Setting]:
+    if baseline_dev is None:
+        return baseline.by_key()
+    out: dict[str, Setting] = {}
+    for st in baseline.settings:
+        out.setdefault(setting_identity(st, baseline_dev), st)
+    return out
+
+
+def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None,
+                    baseline_dev: Device | None = None) -> list[_Step]:
     """One step per DIGSI settings page: a function (or a function group's own block), or a device-level page."""
     fg_type = {fg.name: fg.lib_type for fg in dev.function_groups}
     fn_names = {(fg.name, f.name) for fg in dev.function_groups for f in fg.functions}
     fn_type = {(fg.name, f.name): f.lib_type for fg in dev.function_groups for f in fg.functions}
-    base = baseline.by_key() if baseline else {}
+    base = _baseline_index(baseline, baseline_dev) if baseline else {}
+    ident = (lambda st: setting_identity(st, dev)) if baseline_dev is not None else (lambda st: st.key)
+
+    def base_of(st: Setting) -> Setting | None:
+        i = ident(st)
+        return base.get(i) or (base.get(_first_instance(i)) if baseline_dev is not None else None)
 
     pages: OrderedDict[str, list[Setting]] = OrderedDict()
     for st in settings.settings:
@@ -108,7 +165,7 @@ def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None) -> list[
         else:
             continue
         if baseline is not None:
-            b = base.get(st.key)
+            b = base_of(st)
             if b is not None and b.values == st.values:
                 continue
         pages.setdefault(page, []).append(st)
@@ -140,7 +197,8 @@ def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None) -> list[
                 for g in sorted(st.values):
                     if g > 1 and st.values[g] == st.values.get(1):
                         continue
-                    before = base[st.key].values.get(g) if st.key in base else None
+                    b = base_of(st)
+                    before = b.values.get(g) if b is not None else None
                     label = f"{block}: {st.name}" if block else st.name
                     c = {"param": label + (f" (group {g})" if g > 1 else ""), "from": before, "to": st.values[g]}
                     if st.unit:
@@ -217,6 +275,82 @@ def _why_settings(fg_type: str, func: str) -> str:
     return ""
 
 
+def _norm_path(path: str, dev: Device) -> str:
+    fgs, fns = _type_names(dev)
+    parts = path.split(" > ")
+    if parts and parts[0] in fgs:
+        head = [fgs[parts[0]]]
+        if len(parts) > 1 and (parts[0], parts[1]) in fns:
+            head.append(fns[(parts[0], parts[1])])
+            return " > ".join(head + parts[2:])
+        return " > ".join(head + parts[1:])
+    return path
+
+
+def _route_identity(r, dev: Device) -> tuple[str, str, str]:
+    return (_norm_path(r.path, dev), r.signal, r.target)
+
+
+_STANDARD_FGS = ("FGType_BinaryIO", "FGType_Recording", "FGType_Security", "FGType_PowerSystem")
+
+
+def _function_steps(dev: Device, base: Device | None) -> list[_Step]:
+    fgs, fns = _type_names(dev)
+    ui = f"Project tree > {dev.name} > Single-line configuration (functions from the Global DIGSI 5 library)"
+    why_add = ("Functions come from the global DIGSI 5 library; add only what the application needs, "
+               "because each one costs function points.")
+    steps: list[_Step] = []
+    if base is not None:
+        bfgs, bfns = _type_names(base)
+        b_fg_by_id = {v: k for k, v in bfgs.items()}
+        b_fn_by_id = {(bfgs[g], v): n for (g, n), v in bfns.items()}
+    for fg in dev.function_groups:
+        if fg.lib_type == "FGType_ComModule":
+            continue
+        fid = fgs[fg.name]
+        ch: list[dict] = []
+        if base is None:
+            if fg.lib_type in _STANDARD_FGS and not fg.renamed and not any(f.renamed for f in fg.functions):
+                continue
+            if fg.lib_type not in _STANDARD_FGS:
+                ch.append({"param": "Function group", "from": None, "to": f"{fg.name} ({fg.lib_type.replace('FGType_', '')})"})
+            ch += [{"param": "Function", "from": None, "to": f.name} for f in fg.functions if not f.renamed]
+            ch += [{"param": f"Rename {f.original_name}", "from": f.original_name, "to": f.name}
+                   for f in fg.functions if f.renamed]
+        else:
+            bname = b_fg_by_id.get(fid)
+            if bname is None:
+                ch.append({"param": "Function group", "from": None, "to": f"{fg.name} ({fg.lib_type.replace('FGType_', '')})"})
+            elif bname != fg.name:
+                ch.append({"param": "Rename function group", "from": bname, "to": fg.name})
+            kept = set()
+            for f in fg.functions:
+                bfn = b_fn_by_id.get((fid, fns[(fg.name, f.name)])) if bname else None
+                if bfn is None:
+                    ch.append({"param": "Add function", "from": None, "to": f.name})
+                else:
+                    kept.add(bfn)
+                    if bfn != f.name:
+                        ch.append({"param": "Rename function", "from": bfn, "to": f.name})
+            if bname:
+                bfg = next(g for g in base.function_groups if g.name == bname)
+                ch += [{"param": "Delete function", "from": f.name, "to": None}
+                       for f in bfg.functions if f.name not in kept]
+        if ch:
+            steps.append(_Step(STAGES[2], f"Set up the {fg.name} function group", ui, ch, why=why_add,
+                               topic="function group library add function", manual="digsi"))
+    if base is not None:
+        present = set(fgs.values())
+        for g in base.function_groups:
+            if g.lib_type != "FGType_ComModule" and bfgs[g.name] not in present:
+                steps.append(_Step(
+                    STAGES[2], f"Delete the {g.name} function group", ui,
+                    [{"param": "Delete function group", "from": g.name, "to": None}],
+                    why="The template adds groups the application does not use; removing them frees function points and keeps the routing matrix readable.",
+                    topic="delete function group", manual="digsi"))
+    return [x for x in steps if x.action.startswith("Delete")] + [x for x in steps if not x.action.startswith("Delete")]
+
+
 def derive(
     settings: TeaX,
     dev: Device,
@@ -231,8 +365,6 @@ def derive(
 ) -> dict:
     ied = ied or dev.name
     steps: list[_Step] = []
-    bfg = {fg.name: fg for fg in baseline_dev.function_groups} if baseline_dev else {}
-    bfn = {(fg.name, f.name) for fg in baseline_dev.function_groups for f in fg.functions} if baseline_dev else set()
 
     # 1. device
     steps.append(_Step(
@@ -264,30 +396,8 @@ def derive(
             topic="Ethernet module IP address protocols", manual="digsi",
         ))
 
-    # 3. functions
-    for fg in dev.function_groups:
-        if fg.lib_type == "FGType_ComModule":
-            continue
-        new_fg = baseline_dev is not None and fg.name not in bfg
-        added = [f for f in fg.functions if baseline_dev is None or (fg.name, f.name) not in bfn]
-        renamed = [f for f in fg.functions if f.renamed]
-        if baseline_dev is None and not fg.renamed and not renamed and fg.lib_type in (
-            "FGType_BinaryIO", "FGType_Recording", "FGType_Security", "FGType_PowerSystem"
-        ):
-            continue  # standard groups every device has
-        ch = []
-        if new_fg or (baseline_dev is None and fg.lib_type not in ("FGType_PowerSystem",)):
-            ch.append({"param": "Function group", "from": None, "to": f"{fg.name} ({fg.lib_type.replace('FGType_', '')})"})
-        ch += [{"param": "Function", "from": None, "to": f.name} for f in added if not f.renamed]
-        ch += [{"param": f"Rename {f.original_name}", "from": f.original_name, "to": f.name} for f in renamed]
-        if not ch:
-            continue
-        steps.append(_Step(
-            STAGES[2], f"Add the {fg.name} function group and its functions",
-            f"Project tree > {dev.name} > Single-line configuration (or Global DIGSI 5 library)", ch,
-            why="Functions come from the global DIGSI 5 library; drag only what the application needs, because each one costs function points.",
-            topic="function group library add function", manual="digsi",
-        ))
+    # 3. functions (matched by library type and instance order, so renames are recognised)
+    steps += _function_steps(dev, baseline_dev)
 
     # 4. measuring points
     for mp in dev.measuring_points:
@@ -314,14 +424,19 @@ def derive(
         ))
 
     # 5. settings
-    steps += _settings_steps(settings, dev, baseline)
+    steps += _settings_steps(settings, dev, baseline, baseline_dev)
 
     # 6. routing
-    base_routes = {r.key for r in baseline_dev.routings} if baseline_dev else set()
+    base_routes = {_route_identity(r, baseline_dev) for r in baseline_dev.routings} if baseline_dev else set()
+    base_prefixes = {_first_instance(" > ".join(p[0].split(" > ")[:2])) for p in base_routes}
     by_target: dict[str, list] = defaultdict(list)
     for r in dev.routings:
         if baseline_dev is not None:
-            if r.key not in base_routes:
+            rid = _route_identity(r, dev)
+            prefix = _first_instance(" > ".join(rid[0].split(" > ")[:2]))
+            if prefix not in base_prefixes:
+                continue  # function added in this project: DIGSI routes its signals by default
+            if rid not in base_routes and (_first_instance(rid[0]), rid[1], rid[2]) not in base_routes:
                 by_target[r.target].append(r)
         elif r.target in _ROUTING_TARGETS_NO_BASELINE:
             by_target[r.target].append(r)
@@ -331,6 +446,8 @@ def derive(
             f"Project tree > {dev.name} > Information routing (column {target})",
             [{"param": f"{r.path} > {r.signal}", "from": None, "to": "X"} for r in rs],
             why="Routing decides which indications are logged, so commissioning and fault analysis have what they need.",
+            notes=("Compared with the blank device. Some of these can appear on their own when a protocol or a "
+                   "process-bus source is switched on; check the column before routing by hand.") if baseline_dev else "",
             topic=f"information routing {target}", manual="digsi",
         ))
 

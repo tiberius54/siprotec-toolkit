@@ -41,7 +41,7 @@
             </siprotec5:FunctionBlock>
           </siprotec5:Function>
         </siprotec5:FunctionGroup>
-        <siprotec5:FunctionGroup applicationLibItemName="FGType_StandardUI" displayName="FEEDER PROT" displayNameIsDefault="false" id="fg-prot" visibleUniqueId="20">
+        <siprotec5:FunctionGroup applicationLibItemName="FGType_StandardUI" displayName="VI 3ph 1" displayNameIsDefault="true" id="fg-prot" visibleUniqueId="20">
           <siprotec5:Function applicationLibItemName="FNType_3ph_overcurrent_3pol_Bas" displayName="50/51 OC-3ph-B1" id="fn-oc" visibleUniqueId="20.1">
             <siprotec5:FunctionBlock displayName="Definite-T 1">
               <siprotec5:Setting displayName="Mode" internalName="Mod" type="ENUM" visibleUniqueId="20.1.1.1"><siprotec5:Group index="1" value="On" /></siprotec5:Setting>
@@ -54,7 +54,9 @@
               <siprotec5:Setting displayName="Threshold" internalName="StrVal" type="FLOAT" baseUnit="A" visibleUniqueId="20.1.2.3"><siprotec5:Group index="1" value="2000" /></siprotec5:Setting>
             </siprotec5:FunctionBlock>
           </siprotec5:Function>
+          <siprotec5:Function applicationLibItemName="FNType_Dir_overcurrent" displayName="67 Dir.OC-3ph-B1" id="fn-67" visibleUniqueId="20.2" />
         </siprotec5:FunctionGroup>
+        <siprotec5:FunctionGroup applicationLibItemName="FGType_Disconnector" displayName="Disconnector 1" id="fg-dc" visibleUniqueId="30" />
       </siprotec5:FunctionalApplication>
       <digsi5:IecStation name="IEC station 1" />
     </digsi5:Application>

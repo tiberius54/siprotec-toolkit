@@ -61,8 +61,12 @@ def test_derive_with_baseline_keeps_only_real_changes():
     assert oc == [{"param": "Definite-T 1: Threshold", "from": "1200", "to": "1500", "unit": "A"}]
     ct = steps["Set Power system > MU_CT1"]["verified_changes"]
     assert ct == [{"param": "CT 3-phase: Rated primary current", "from": "1", "to": "1000", "unit": "A"}]
-    fn = steps["Add the Power system function group and its functions"]["verified_changes"]
-    assert fn == [{"param": "Rename Meas.point I-3ph 1", "from": "Meas.point I-3ph 1", "to": "MU_CT1"}]
+    fn = steps["Set up the Power system function group"]["verified_changes"]
+    assert fn == [{"param": "Rename function", "from": "Meas.point I-3ph 1", "to": "MU_CT1"}]
+    prot = steps["Set up the FEEDER PROT function group"]["verified_changes"]
+    assert prot == [{"param": "Rename function group", "from": "VI 3ph 1", "to": "FEEDER PROT"},
+                    {"param": "Delete function", "from": "67 Dir.OC-3ph-B1", "to": None}]
+    assert steps["Delete the Disconnector 1 function group"]["stage"] == "Functions"
     assert [c["param"] for c in steps["Route signals to the FaultLog"]["verified_changes"]] == [
         "FEEDER PROT > 50/51 OC-3ph-B1 > Definite-T 1 > Operate"]
     assert "Route signals to the EventLog" not in steps
