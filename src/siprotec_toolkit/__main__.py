@@ -8,6 +8,8 @@
                               configuration steps and a guide from a finished project
   station-diff <before.scd> <after.scd>      control blocks, subscriptions and supervision that changed
   supervision <before.teax> <after.teax>     GOOSE/SV supervision references an import cleared
+  diff87t <file.teax> <file.cfg> [...] --sides "MV side=CT 52T,LV side=CT XFMR"
+                              independent 87T Idiff/Irest from sampled currents and the settings
   manuals index <folder> [--db manuals.db]    index the manual PDFs page by page
   manuals search <words> [--db manuals.db]    pages that mention all the words
 """
@@ -156,8 +158,31 @@ def cmd_supervision(a: str, b: str) -> int:
     return 1 if found else 0
 
 
+def cmd_diff87t(argv: list[str]) -> None:
+    from siprotec_toolkit.core import diff87t as d
+
+    spec = _opt(argv, "--sides")
+    mapping = dict(x.split("=", 1) for x in spec.split(",")) if spec else {}
+    doc = teax.load(argv[0])
+    sides, char = d.from_teax(doc, {k.strip(): v.strip() for k, v in mapping.items()})
+    print(f"Characteristic: threshold {char.threshold:g}, slope 1 {char.slope1:g} from {char.intersection1:g}, "
+          f"slope 2 {char.slope2:g} from {char.intersection2:g}, fast {char.fast_threshold:g} I/IrObj")
+    for s in sides:
+        print(f"  {s.name}: Ir {s.rated_current:.1f} A, vector group {s.vector_group}, I0 eliminated: {s.eliminate_i0}")
+    for cfg in argv[1:]:
+        rec = comtrade.load(cfg)
+        r = d.summarize(rec.header.get("Fault number", cfg), d.evaluate(rec, sides, step=2), char)
+        f3 = lambda xs: " / ".join(f"{x:.3f}" for x in xs)  # noqa: E731
+        print(f"# {r.record}: pre-fault Idiff {f3(r.pre_idiff)}  Irest {f3(r.pre_irest)}  "
+              f"max Idiff {f3(r.max_idiff)}  worst Idiff/operate {r.max_margin:.3f} at {r.max_margin_t_ms:+.1f} ms  "
+              f"windows in operate region: {r.operate_points}, above fast: {r.fast_points}")
+
+
 def main(argv: list[str]) -> int:
     argv = list(argv)
+    if argv[:1] == ["diff87t"] and len(argv) >= 3:
+        cmd_diff87t(argv[1:])
+        return 0
     if len(argv) == 3 and argv[0] == "station-diff":
         return cmd_station_diff(argv[1], argv[2])
     if len(argv) == 3 and argv[0] == "supervision":
