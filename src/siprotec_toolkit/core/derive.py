@@ -326,6 +326,9 @@ def _changes_list(items) -> list[dict]:
     return [c for c in items if c.get("param") and (c.get("to") is not None or c.get("from") is not None)]
 
 
+# Exported as read-only but chosen by the engineer (DIGSI greys it on the settings page): keep it in the guide.
+_READONLY_KEEP = {("HzRtg", "General")}
+
 _SETTING_DISPLAY = {  # TEA-X enum value -> what DIGSI shows
     "UnitSI": "SI", "UnitUS": "US", "On": "on", "Off": "off",
     "IEEE1588": "IEEE 1588", "PortF": "port F", "PortE": "port E", "PortP": "port P", "PortN": "port N",
@@ -419,7 +422,7 @@ def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None,
     bays = {b.name for b in dev.bays}
     pages: OrderedDict[str, list[Setting]] = OrderedDict()
     for st in settings.settings:
-        if st.read_only or not st.visible or not st.values or "/LLN0" in st.path:
+        if (st.read_only and (st.internal, st.path) not in _READONLY_KEEP) or not st.visible or not st.values or "/LLN0" in st.path:
             continue
         parts = st.path.split(" > ")
         if parts[0] in fg_type:
@@ -487,6 +490,9 @@ def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None,
             notes.append("This is one table row per stream; the same row is also editable in Merging-unit routing. "
                          "The VlanID column there is the stream's VLAN; the SCD's VLAN-ID for the SMV is set in the "
                          "System Configurator's Network tab.")
+        if any(c["param"] == "Rated frequency" for c in changes):
+            notes.append("Rated frequency is greyed on this page; set it before routing the CTs, which take it over. "
+                         "(Where DIGSI V11 lets you change it is being confirmed in the replay.)")
         if any(c["param"] == "Station name" for c in changes):
             notes.append("Set the Station name drop-down to User-defined first, then type the name.")
         if ranges:
