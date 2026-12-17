@@ -19,7 +19,8 @@ def test_device_model():
     assert d.modules[1].parts == [("F", "COM-ETH-BD-2FO")]
     assert d.io == {"BinaryInput": 1, "Led": 1}
     ap = d.access_points[0]
-    assert (ap.module, ap.ip, ap.protocols) == ("F:ETH-BD-2FO", "10.0.0.5", ["DIGSI 5", "9-2 Client"])
+    assert (ap.module, ap.ip, ap.protocols) == ("F:ETH-BD-2FO", "10.0.0.5", ["DIGSI 5", "9-2 Client", "PRP", "IEEE 1588"])
+    assert ap.options["IEEE 1588"]["slave"] == "true" and ap.network["vLan.vlanId"] == "0"
     fg = {g.name: g for g in d.function_groups}
     assert fg["FEEDER PROT"].renamed and fg["Power system"].functions[0].renamed
     mp = d.measuring_points[0]
@@ -107,3 +108,18 @@ def test_cli_derive(tmp_path, capsys):
                                        ("FNType_MUCurrent_3ph", "measuring point current 3-phase")])
 def test_manual_topic(lib, words):
     assert derive.manual_topic(lib) == words
+
+
+def test_port_steps_split_by_editor_section():
+    log = derive.derive(teax.load(DEV), teax_model.load(DEV), session_id="t")
+    steps = _by_action(log)
+    main = steps["Set the Ethernet interface F:ETH-BD-2FO"]
+    params = {c["param"]: c["to"] for c in main["verified_changes"]}
+    assert params["9-2 Client: Sampling rate"] == "8kHz" and "Protocol: PRP" not in params
+    net = steps["Set the Ethernet interface F:ETH-BD-2FO: Network (IEEE 1588)"]
+    assert net["ui_path"].endswith("Protocols > F:ETH-BD-2FO > Network")
+    p = {c["param"]: c["to"] for c in net["verified_changes"]}
+    assert p["IEEE 1588: Slave only"] == "true" and p["VLAN ID"] == "0"
+    assert "PTP slave" in net["notes"]
+    assert "Set the Ethernet interface F:ETH-BD-2FO: Redundancy (PRP)" in steps
+    assert "Set the Ethernet interface F:ETH-BD-2FO: Service (DIGSI 5)" in steps

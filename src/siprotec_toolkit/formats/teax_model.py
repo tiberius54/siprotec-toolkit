@@ -35,6 +35,8 @@ class AccessPoint:
     ip: str
     mask: str
     protocols: list[str] = field(default_factory=list)
+    options: dict[str, dict[str, str]] = field(default_factory=dict)  # protocol -> its attributes in the TEA-X
+    network: dict[str, str] = field(default_factory=dict)  # VLAN and MTU attributes
 
 
 @dataclass
@@ -150,6 +152,7 @@ def load(path: str | Path) -> Device:
     fg_stack: list[FunctionGroup] = []
     depth_tags: list[str] = []
     protocols: dict[str, str] = {}
+    proto_opts: dict[str, dict[str, str]] = {}
     ap_refs: list[tuple[AccessPoint, list[str]]] = []
     cur_module: Module | None = None
     cur_comm = ""
@@ -189,10 +192,15 @@ def load(path: str | Path) -> Device:
             elif tag == "IPV4" and cur_ap is not None:
                 cur_ap[0].ip = el.get("address", "")
                 cur_ap[0].mask = el.get("subnetMask", "")
+            elif tag in ("vLan", "MTUSettings") and cur_comm:
+                ap_net = ap_refs[-1][0].network if ap_refs else None
+                if ap_net is not None:
+                    ap_net.update({f"{tag}.{k}": v for k, v in el.attrib.items()})
             elif parent == "Protocol" and el.get("id"):
                 label = _protocol_label(el)
                 if label:
                     protocols[el.get("id", "")] = label
+                    proto_opts[el.get("id", "")] = {k: v for k, v in el.attrib.items() if k != "id"}
             elif tag == "FunctionalApplication":
                 dev.app_template = el.get("applicationLibItemName", "")
                 dev.app_version = el.get("applicationLibItemVersion", "")
@@ -260,6 +268,7 @@ def load(path: str | Path) -> Device:
 
     for ap, refs in ap_refs:
         ap.protocols = [protocols[r] for r in refs if r in protocols]
+        ap.options = {protocols[r]: proto_opts[r] for r in refs if r in protocols and proto_opts.get(r)}
         if ap.ip:
             dev.access_points.append(ap)
     for fn_ref, typ, conn, terms in mp_raw:

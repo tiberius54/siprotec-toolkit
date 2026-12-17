@@ -83,6 +83,111 @@ def _port_notes(ap) -> str:
     return " ".join(notes)
 
 
+# Per-protocol options in the TEA-X, with DIGSI's section of the Protocols editor.
+_PORT_OPTIONS: dict[str, list[tuple[str, str]]] = {
+    "9-2 Client": [("smpRatePcb", "Sampling rate"), ("noOfSwChannel", "Number of SV channels"),
+                   ("ppsMode", "PPS mode"), ("acceptLoc", "Accept sampled values"), ("synId", "Synchronization ID")],
+    "IEEE 1588": [("ptpProfile", "Profile"), ("clockType", "Clock type"), ("master", "OC grandmaster-capable"),
+                  ("slave", "Slave only"), ("clkPrio1", "Clock priority 1"), ("clkPrio2", "Clock priority 2"),
+                  ("domainNumber", "Domain number")],
+}
+_PORT_SECTION = {
+    "DIGSI 5": "Service", "Web UI": "Service",
+    "PRP": "Redundancy", "Line mode": "Redundancy",
+    "IEC 61850-8-1": "Communication", "9-2 Client": "Communication", "9-2 Merg.unit": "Communication",
+    "IEEE 1588": "Network",
+}
+_NETWORK_OPTIONS = [("vLan.vlanId", "VLAN ID"), ("vLan.pcp", "VLAN priority"), ("MTUSettings.size", "MTU size")]
+
+
+def _port_config(ap, base_ap, settings: TeaX | None, baseline: TeaX | None) -> list[dict]:
+    """Protocol options and network settings of one Ethernet port, as from/to changes."""
+    out: list[dict] = []
+    for proto in ap.protocols:
+        opts = ap.options.get(proto, {})
+        before = base_ap.options.get(proto, {}) if base_ap is not None else {}
+        for key, label in _PORT_OPTIONS.get(proto, []):
+            if key in opts:
+                out.append({"section": _PORT_SECTION.get(proto, "Communication"), "param": f"{proto}: {label}",
+                            "from": before.get(key), "to": opts[key]})
+    if ap.network and ap.module[:1] != "J":
+        for key, label in _NETWORK_OPTIONS:
+            if key in ap.network:
+                b = base_ap.network.get(key) if base_ap is not None else None
+                out.append({"section": "Network", "param": label, "from": b, "to": ap.network[key]})
+    # writable IEEE 1588 settings that are not in the protocol element (e.g. seamless changeover)
+    if settings is not None and "IEEE 1588" in ap.protocols:
+        seen = {c["param"].split(": ", 1)[1] for c in out if "IEEE 1588" in c["param"]}
+        base = {(st.path, st.name): st for st in baseline.settings} if baseline is not None else {}
+        for st in settings.settings:
+            if st.read_only or not st.path.startswith(ap.module + " > ") or not st.path.endswith("> IEEE 1588"):
+                continue
+            if st.name in seen or not st.values:
+                continue
+            b = base.get((st.path, st.name))
+            out.append({"section": "Network", "param": f"IEEE 1588: {st.name}",
+                        "from": b.values.get(1) if b is not None else None, "to": st.values[1]})
+    return out
+
+
+_SECTION_WHY = {
+    "Network": "VLAN, frame size and the IEEE 1588 (PTP) clock role decide whether sampled values and GOOSE reach "
+               "the subscribers in time and whether the merging unit and the relay sample on the same time base.",
+    "Redundancy": "The redundancy protocol must match the network: PRP needs two separate LANs (A and B), "
+                  "line mode uses one port only.",
+    "Service": "DIGSI 5 and the Web UI are the engineering and browser access on this port; switch off what the "
+               "site's security policy does not allow.",
+}
+
+
+def _port_steps(dev: Device, ap, base_ap, settings: TeaX | None, baseline: TeaX | None) -> list[_Step]:
+    """One step for the IP interface and communication protocols of a port, then one per further editor section."""
+    sections: OrderedDict[str, list[dict]] = OrderedDict(
+        (k, []) for k in ("Communication", "Network", "Redundancy", "Service"))
+    for p in ap.protocols:
+        sections[_PORT_SECTION.get(p, "Communication")].append({"param": f"Protocol: {p}", "from": None, "to": "on"})
+    for c in _port_config(ap, base_ap, settings, baseline):
+        sections[c.pop("section")].append(c)
+    ui = f"Project tree > {dev.name} > Protocols > {ap.module}"
+    main = [{"param": "IP address", "from": None, "to": ap.ip}, {"param": "Subnet mask", "from": None, "to": ap.mask}]
+    out = [_Step(
+        STAGES[1], f"Set the Ethernet interface {ap.module}",
+        f"{ui} (IP interface and protocol settings)", main + sections.pop("Communication"),
+        why="Each Ethernet port needs its own subnet; protocols are switched on per port.",
+        notes=_port_notes(ap),
+        topic="Ethernet module IP address protocols", manual="digsi",
+    )]
+    if ap.module.startswith("J:"):
+        return out  # the onboard service port has no further protocol sections
+    topics = {"Network": "IEEE 1588 PTP precision time protocol VLAN", "Redundancy": "PRP redundancy protocol line mode",
+              "Service": "DIGSI 5 protocol Web UI access Ethernet port"}
+    for sec, ch in sections.items():
+        if not ch:
+            continue
+        names = ", ".join(c["param"].split(": ", 1)[1] for c in ch if c["param"].startswith("Protocol: "))
+        out.append(_Step(
+            STAGES[1], f"Set the Ethernet interface {ap.module}: {sec}" + (f" ({names})" if names else ""),
+            f"{ui} > {sec}", ch, why=_SECTION_WHY[sec],
+            notes=_section_notes(sec, ap),
+            topic=topics[sec], manual="digsi",
+        ))
+    return out
+
+
+def _section_notes(sec: str, ap) -> str:
+    if sec == "Network" and "IEEE 1588" in ap.protocols:
+        o = ap.options.get("IEEE 1588", {})
+        if o.get("slave") == "true":
+            return ("This port is a PTP slave: it takes time from the grandmaster. Also set Time settings > "
+                    "Time protocol 1 = IEEE 1588 on this port.")
+        if o.get("master") == "true":
+            return ("This port can act as PTP grandmaster for the process bus. Only one grandmaster should win the "
+                    "best-master election; the clock priorities decide it.")
+    if sec == "Redundancy" and "PRP" in ap.protocols:
+        return "With PRP both fibre ports of the module carry the same frames, one into LAN A and one into LAN B."
+    return ""
+
+
 def _no_refs(query: str, doc: str) -> list[dict]:
     return []
 
@@ -421,16 +526,9 @@ def derive(
         why="The hardware view must match the device on the bench, or the configuration cannot be loaded.",
         topic="hardware and protocols plug-in module", manual="digsi",
     ))
+    base_aps = {a.module: a for a in baseline_dev.access_points} if baseline_dev is not None else {}
     for ap in dev.access_points:
-        ch = [{"param": "IP address", "from": None, "to": ap.ip}, {"param": "Subnet mask", "from": None, "to": ap.mask}]
-        ch += [{"param": f"Protocol: {p}", "from": None, "to": "on"} for p in ap.protocols]
-        steps.append(_Step(
-            STAGES[1], f"Set the Ethernet interface {ap.module}",
-            f"Project tree > {dev.name} > Protocols > {ap.module} (IP interface and protocol settings)", ch,
-            why="Each Ethernet port needs its own subnet; protocols are switched on per port.",
-            notes=_port_notes(ap),
-            topic="Ethernet module IP address protocols", manual="digsi",
-        ))
+        steps += _port_steps(dev, ap, base_aps.get(ap.module), settings, baseline)
 
     # 3. functions (matched by library type and instance order, so renames are recognised)
     steps += _function_steps(dev, baseline_dev)

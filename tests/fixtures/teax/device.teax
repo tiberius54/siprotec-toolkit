@@ -17,12 +17,14 @@
     <tea-x:CommunicationUnit>
       <tea-x:CommunicationModule displayName="F:ETH-BD-2FO" id="c1" position="F">
         <tea-x:EthernetAccessPoint displayName="IP Interface 1" id="a1" type="Server">
-          <tea-x:ProtocolSettingsRef targetID="pr1" /><tea-x:ProtocolSettingsRef targetID="pr2" />
+          <tea-x:ProtocolSettingsRef targetID="pr1" /><tea-x:ProtocolSettingsRef targetID="pr2" /><tea-x:ProtocolSettingsRef targetID="pr4" /><tea-x:ProtocolSettingsRef targetID="pr5" />
           <tea-x:IPV4 address="10.0.0.5" subnetMask="255.255.255.0" />
         </tea-x:EthernetAccessPoint>
+        <tea-x:vLan pcp="0" vlanId="0" vlanMode="Tagged" vlanTag="false" />
+        <tea-x:MTUSettings size="1500" taggedFrame="true" />
       </tea-x:CommunicationModule>
     </tea-x:CommunicationUnit>
-    <tea-x:Protocol><tea-x:DIGSIProtocol id="pr1" /><tea-x:PbClientSettings id="pr2" /><tea-x:AccessPointSettings id="pr3" /></tea-x:Protocol>
+    <tea-x:Protocol><tea-x:DIGSIProtocol id="pr1" /><tea-x:PbClientSettings id="pr2" smpRatePcb="8kHz" noOfSwChannel="8" /><tea-x:PRPProtocol id="pr4" /><ptp:AccessPointSettings xmlns:ptp="http://www.siemens.com/energy/2009/tea-x/IEEE1588HiAccProtocol" id="pr5" ptpProfile="IEC 61850-9-3:2016" clockType="Ordinary Clock" master="false" slave="true" clkPrio1="255" /><tea-x:AccessPointSettings id="pr3" /></tea-x:Protocol>
   </tea-x:Communication>
   <tea-x:Applications>
     <digsi5:Application internalName="App" applicationConfigVersion="V10.00.01">
