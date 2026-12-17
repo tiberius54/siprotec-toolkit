@@ -281,7 +281,7 @@ def _comm_notes(ap) -> str:
     if any(p.startswith("9-2") for p in ap.protocols) and "IEC 61850-8-1" in ap.protocols:
         notes.append("DIGSI ticks IEC 61850-8-1 automatically (greyed) when a 9-2 protocol is selected.")
     if "9-2 Merg.unit" in ap.protocols:
-        notes.append("9-2 Merg.unit has no settings page here; the stream is set under IEC 61850 stations > "
+        notes.append("9-2 Merg.unit has no settings page here; the stream is set in "
                      "the Merging-unit routing stream row > Properties > Settings.")
     return " ".join(notes)
 
