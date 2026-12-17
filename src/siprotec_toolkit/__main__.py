@@ -10,6 +10,7 @@
   supervision <before.teax> <after.teax>     GOOSE/SV supervision references an import cleared
   diff87t <file.teax> <file.cfg> [...] --sides "MV side=CT 52T,LV side=CT XFMR"
                               independent 87T Idiff/Irest from sampled currents and the settings
+  apply-review <guide-dir> [...]             apply review.json corrections, keep screenshots, rebuild
   manuals index <folder> [--db manuals.db]    index the manual PDFs page by page
   manuals search <words> [--db manuals.db]    pages that mention all the words
 """
@@ -101,11 +102,12 @@ def cmd_derive(argv: list[str]) -> None:
     from siprotec_toolkit.core import derive
     from siprotec_toolkit.formats import teax_model
     from siprotec_toolkit.generators import guide
-    from siprotec_toolkit.knowledge import manuals
+    from siprotec_toolkit.knowledge import manuals, review
 
     baseline = _opt(argv, "--baseline")
     scd = _opt(argv, "--scd")
     db = _opt(argv, "--manuals", str(manuals.DEFAULT_DB))
+    overrides = _opt(argv, "--overrides", str(review.DEFAULT_OVERRIDES))
     src, out = argv
     dev = teax_model.load(src)
     log = derive.derive(
@@ -114,6 +116,7 @@ def cmd_derive(argv: list[str]) -> None:
         baseline_dev=teax_model.load(baseline) if baseline else None,
         scd=scl.load(scd) if scd else None,
         refs=manuals.ref_finder(db, dev.device_type),
+        ref_overrides=review.load_overrides(overrides),
     )
     d = Path(out)
     d.mkdir(parents=True, exist_ok=True)
@@ -178,8 +181,23 @@ def cmd_diff87t(argv: list[str]) -> None:
               f"windows in operate region: {r.operate_points}, above fast: {r.fast_points}")
 
 
+def cmd_apply_review(dirs: list[str]) -> None:
+    from siprotec_toolkit.generators import guide
+    from siprotec_toolkit.knowledge import review
+
+    for d in dirs:
+        r = review.apply(d)
+        guide.write(d)
+        print(f"{d}: references fixed on steps {r['refs_fixed'] or 'none'}")
+        for s in r["steps_to_fix"]:
+            print(f"  step {s['n']} flagged as wrong: {s['action']} -- {s['comment']}")
+
+
 def main(argv: list[str]) -> int:
     argv = list(argv)
+    if argv[:1] == ["apply-review"] and len(argv) >= 2:
+        cmd_apply_review(argv[1:])
+        return 0
     if argv[:1] == ["diff87t"] and len(argv) >= 3:
         cmd_diff87t(argv[1:])
         return 0

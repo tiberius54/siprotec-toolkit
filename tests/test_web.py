@@ -103,3 +103,24 @@ def test_server_serves_derived_guide(ws, tmp_path):
             urllib.request.urlopen(base + "/guides/derived/RELAY1/steplog.json")  # only html/png served
     finally:
         httpd.shutdown()
+
+
+def test_apply_review_fixes_refs_and_feeds_next_derive(ws, tmp_path):
+    from siprotec_toolkit.capture import steplog
+    from siprotec_toolkit.core import derive
+    from siprotec_toolkit.formats import teax, teax_model
+    from siprotec_toolkit.knowledge import review
+
+    g = _guides(tmp_path)
+    roots = {"recorded": None, "derived": g}
+    web.api_review_save(roots, {"guide": "derived/RELAY1", "n": 2, "verdict": "wrong_ref",
+                                "correct_ref": {"doc": "DIGSI 5 Manual", "page": "88"}})
+    web.api_review_save(roots, {"guide": "derived/RELAY1", "n": 3, "verdict": "wrong_step", "comment": "menu moved"})
+    rules_file = tmp_path / "rules.json"
+    out = review.apply(g / "RELAY1", rules_file)
+    assert out["refs_fixed"] == [2] and out["steps_to_fix"][0]["comment"] == "menu moved"
+    log = steplog.load(g / "RELAY1" / "steplog.json")
+    assert log["steps"][1]["manual_refs"] == [{"doc": "DIGSI 5 Manual", "page": 88}]
+    dev = FIX / "teax" / "device.teax"
+    again = derive.derive(teax.load(dev), teax_model.load(dev), ref_overrides=review.load_overrides(rules_file))
+    assert again["steps"][1]["manual_refs"] == [{"doc": "DIGSI 5 Manual", "page": 88}]

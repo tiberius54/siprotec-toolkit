@@ -374,6 +374,7 @@ def derive(
     scd: Scl | None = None,
     ied: str = "",
     refs: RefFinder = _no_refs,
+    ref_overrides: dict[str, list[dict]] | None = None,
     session_id: str = "",
     title: str = "",
 ) -> dict:
@@ -569,7 +570,7 @@ def derive(
             fields["why"] = st.why
         if st.notes:
             fields["notes"] = st.notes
-        found = refs(st.topic, st.manual) if st.topic else []
+        found = (ref_overrides or {}).get(f"{dev.device_type}|{st.action}") or (refs(st.topic, st.manual) if st.topic else [])
         if found:
             fields["manual_refs"] = found
         steplog.add_step(log, st.stage, st.action, **fields)
