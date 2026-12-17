@@ -52,4 +52,4 @@ def test_mcp_server_lists_tools():
     import asyncio
     from siprotec_toolkit.mcp_server.server import server
     names = {t.name for t in asyncio.run(server.list_tools())}
-    assert {"analyze_record", "diff_teax", "edit_teax_copy", "check_scl", "capture_step", "build_guide"} <= names
+    assert {"analyze_record", "diff_teax", "edit_teax_copy", "check_scl", "capture_step", "build_guide", "derive_guide", "search_manuals"} <= names

@@ -4,6 +4,10 @@
   diff <a.teax> <b.teax>      settings that differ between two exports
   find <file.teax> <text>     settings whose name or path contains text
   scl <file.scd>              IEDs, GOOSE/SV control blocks, subscriptions, station checks
+  derive <file.teax> <out-dir> [--baseline blank.teax] [--scd station.scd] [--manuals manuals.db]
+                              configuration steps and a guide from a finished project
+  manuals index <folder> [--db manuals.db]    index the manual PDFs page by page
+  manuals search <words> [--db manuals.db]    pages that mention all the words
 """
 
 from __future__ import annotations
@@ -77,7 +81,64 @@ def cmd_scl(path: str) -> None:
         print(f"   [{i.severity}] {i.rule}: {i.where}: {i.detail}")
 
 
+def _opt(argv: list[str], name: str, default: str = "") -> str:
+    if name in argv:
+        i = argv.index(name)
+        value = argv[i + 1]
+        del argv[i:i + 2]
+        return value
+    return default
+
+
+def cmd_derive(argv: list[str]) -> None:
+    from pathlib import Path
+
+    from siprotec_toolkit.capture import steplog
+    from siprotec_toolkit.core import derive
+    from siprotec_toolkit.formats import teax_model
+    from siprotec_toolkit.generators import guide
+    from siprotec_toolkit.knowledge import manuals
+
+    baseline = _opt(argv, "--baseline")
+    scd = _opt(argv, "--scd")
+    db = _opt(argv, "--manuals", str(manuals.DEFAULT_DB))
+    src, out = argv
+    dev = teax_model.load(src)
+    log = derive.derive(
+        teax.load(src), dev,
+        baseline=teax.load(baseline) if baseline else None,
+        baseline_dev=teax_model.load(baseline) if baseline else None,
+        scd=scl.load(scd) if scd else None,
+        refs=manuals.ref_finder(db, dev.device_type),
+    )
+    d = Path(out)
+    d.mkdir(parents=True, exist_ok=True)
+    steplog.save(log, d / "steplog.json")
+    html = guide.write(d)
+    refs = sum(1 for s in log["steps"] if s.get("manual_refs"))
+    print(f"{len(log['steps'])} steps ({refs} with manual references) -> {html}")
+
+
+def cmd_manuals(argv: list[str]) -> None:
+    from siprotec_toolkit.knowledge import manuals
+
+    db = _opt(argv, "--db", str(manuals.DEFAULT_DB))
+    if argv[0] == "index":
+        done = manuals.index_folder(argv[1], db)
+        print(f"indexed {len(done)} file(s); {len(manuals.documents(db))} document(s) in {db}")
+    else:
+        for h in manuals.search_any(" ".join(argv[1:]), db, limit=10):
+            print(f"  {h.doc}, p. {h.page}  {h.section}\n      {h.snippet}")
+
+
 def main(argv: list[str]) -> int:
+    argv = list(argv)
+    if argv[:1] == ["derive"] and len(argv) >= 3:
+        cmd_derive(argv[1:])
+        return 0
+    if argv[:1] == ["manuals"] and len(argv) >= 3 and argv[1] in ("index", "search"):
+        cmd_manuals(argv[1:])
+        return 0
     if len(argv) >= 2 and argv[0] == "record":
         cmd_record(argv[1:])
     elif len(argv) == 3 and argv[0] == "diff":

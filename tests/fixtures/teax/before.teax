@@ -5,7 +5,7 @@
     <s5:FunctionGroup displayName="Transformer diff.">
       <s5:Function displayName="87T diff. prot. 1">
         <s5:FunctionBlock displayName="I-DIFF">
-          <s5:Setting visibleUniqueId="901.1.100" displayName="Slope 1" internalName="Slp1" type="INT" divisor="100"><s5:Group index="1" value="30"/><s5:Group index="2" value="30"/></s5:Setting>
+          <s5:Setting visibleUniqueId="901.1.100" displayName="Slope 1" internalName="Slp1" type="INT" divisor="100"><s5:Group index="1" value="0.3"/><s5:Group index="2" value="0.3"/></s5:Setting>
           <s5:Setting visibleUniqueId="901.1.1" displayName="Mode" internalName="Mod" type="ENUM"><s5:Group index="1" value="on"/></s5:Setting>
           
         </s5:FunctionBlock>

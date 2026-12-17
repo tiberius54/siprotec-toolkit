@@ -272,7 +272,7 @@ $("#editFind").onclick = async () => {
   const f=$("#editFile").files[0]; if(!f) return showError("Choose the source export.");
   const j=await api("/api/find",{file:await readFile(f),text:$("#editText").value},$("#editBusy"));
   const rows=j.settings.filter(s=>!s.read_only);
-  $("#editPick").innerHTML=`<div class="card"><h3>Enter new raw values (as stored in TEA-X; INT values are before the divisor)</h3>
+  $("#editPick").innerHTML=`<div class="card"><h3>Enter new raw values (as DIGSI shows them, without the unit)</h3>
     <table><tr><th>Function</th><th>Setting</th><th>Current</th><th>Raw</th><th>New raw value</th></tr>`+
     rows.map(s=>`<tr><td>${esc(s.path)}</td><td>${esc(s.name)}</td><td>${esc(s.value)}</td><td class="mono">${esc(s.raw)}</td><td><input type="text" data-uid="${esc(s.uid)}" style="width:120px"></td></tr>`).join("")+
     `</table><div class="row" style="margin-top:14px"><label class="f">Output file name<input type="text" id="editName" value="${esc(f.name.replace(/\.teax$/i,""))}_edited.teax"></label>

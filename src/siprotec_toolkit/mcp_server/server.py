@@ -114,6 +114,52 @@ def build_guide(session_folder: str) -> str:
     return str(guide.write(session_folder))
 
 
+@server.tool()
+def derive_guide(
+    teax_path: str,
+    out_folder: str,
+    baseline_teax: str = "",
+    scd_path: str = "",
+    manuals_db: str = "data/manuals.db",
+) -> dict:
+    """Derive configuration steps from a finished project's TEA-X and write steplog.json, guide.md and guide.html.
+
+    baseline_teax: export of a blank device with the same product code; with it only real changes become steps.
+    scd_path: the IEC 61850 station SCD, for GOOSE/SV publication and subscription steps.
+    Every step's changes come from the files. ui_path values are DIGSI menu paths to confirm with screenshots.
+    """
+    from siprotec_toolkit.capture import steplog
+    from siprotec_toolkit.core import derive
+    from siprotec_toolkit.formats import teax_model
+    from siprotec_toolkit.knowledge import manuals
+
+    dev = teax_model.load(teax_path)
+    log = derive.derive(
+        teax.load(teax_path), dev,
+        baseline=teax.load(baseline_teax) if baseline_teax else None,
+        baseline_dev=teax_model.load(baseline_teax) if baseline_teax else None,
+        scd=scl.load(scd_path) if scd_path else None,
+        refs=manuals.ref_finder(manuals_db, dev.device_type),
+    )
+    d = Path(out_folder)
+    d.mkdir(parents=True, exist_ok=True)
+    steplog.save(log, d / "steplog.json")
+    return {"steps": len(log["steps"]), "guide": str(guide.write(d)),
+            "outline": [f"{s['n']}. [{s['stage']}] {s['action']}" for s in log["steps"]]}
+
+
+@server.tool()
+def search_manuals(query: str, document: str = "", limit: int = 5, manuals_db: str = "data/manuals.db") -> list[dict]:
+    """Search the indexed SIPROTEC/DIGSI manuals page by page. Returns document, page, section, snippet and link.
+
+    document narrows to titles containing that text (e.g. "7SX8", "6MU8", "DIGSI").
+    Index first with: siprotec manuals index <folder of PDFs>.
+    """
+    from siprotec_toolkit.knowledge import manuals
+
+    return [asdict(h) for h in manuals.search_any(query, manuals_db, limit=limit, doc=document)]
+
+
 def main() -> None:
     server.run("stdio")
 

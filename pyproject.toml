@@ -8,8 +8,9 @@ dependencies = ["jsonschema>=4"]
 [project.optional-dependencies]
 recorder = ["pillow>=10", "pynput>=1.7"]
 mcp = ["mcp>=2,<3"]
-all = ["pillow>=10", "pynput>=1.7", "mcp>=2,<3"]
-dev = ["pytest>=8", "pillow>=10", "mcp>=2,<3"]
+manuals = ["pypdf>=4"]
+all = ["pillow>=10", "pynput>=1.7", "mcp>=2,<3", "pypdf>=4"]
+dev = ["pytest>=8", "pillow>=10", "mcp>=2,<3", "pypdf>=4", "reportlab>=4"]
 
 [project.scripts]
 siprotec = "siprotec_toolkit.__main__:_entry"

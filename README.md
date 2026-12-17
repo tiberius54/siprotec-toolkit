@@ -83,3 +83,22 @@ file only), check_scl, start_session, capture_step, build_guide.
 
 Real projects, fault records and screenshots go in `data/`, which Git ignores.
 Only scrubbed samples go in `tests/fixtures/`.
+
+## Derived guides and the manual index
+
+Index the SIPROTEC / DIGSI manual PDFs once (needs `pip install -e .[manuals]`).
+Split files named like `7SX82-85_V11_PDFpp2721-2760.pdf` are joined into one
+document with the full manual's page numbers. The index lives in
+`data/manuals.db` (git-ignored, the manuals are Siemens documents).
+
+    siprotec manuals index "C:\path\to\manuals"
+    siprotec manuals search overcurrent threshold
+
+Derive the configuration steps of a finished project and write a guide
+(steplog.json, guide.md, guide.html):
+
+    siprotec derive data\teax\Siprotec_PR01.teax data\guides\PR01 --scd data\scl\station.scd
+
+Add `--baseline blank.teax` (an export of a blank device with the same product
+code and application template) so that only settings changed from the
+defaults become steps. MCP tools: `derive_guide`, `search_manuals`.

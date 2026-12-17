@@ -36,8 +36,8 @@ def test_diff_find_edit(ws):
     j = web.api_diff(ws, {"a": up(FIX / "teax" / "before.teax"), "b": up(FIX / "teax" / "after.teax")})
     assert len(j["changes"]) == 2
     f = web.api_find(ws, {"file": up(FIX / "teax" / "before.teax"), "text": "slope"})
-    assert f["settings"][0]["uid"] == "901.1.100" and f["settings"][0]["raw"] == "30"
-    e = web.api_edit(ws, {"file": up(FIX / "teax" / "before.teax"), "changes": {"901.1.100": "25"}})
+    assert f["settings"][0]["uid"] == "901.1.100" and f["settings"][0]["raw"] == "0.3"
+    e = web.api_edit(ws, {"file": up(FIX / "teax" / "before.teax"), "changes": {"901.1.100": "0.25"}})
     assert [c["after"] for c in e["changes"]] == ["0.25"] and e["name"].endswith("_edited.teax")
 
 

@@ -11,7 +11,7 @@ def test_load_paths_and_values():
     assert d.project == "LabProject" and d.app_config_version == "V10.00.01"
     s = d.by_key()["901.1.100"]
     assert s.path == "Transformer diff. > 87T diff. prot. 1 > I-DIFF"
-    assert s.display(1) == "0.3" and s.values[2] == "30"
+    assert s.display(1) == "0.3" and s.values[2] == "0.3"
 
 
 def test_diff_reports_change_and_addition():

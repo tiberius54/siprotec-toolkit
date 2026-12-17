@@ -29,8 +29,12 @@ class Setting:
     type: str
     unit: str
     divisor: float
-    values: dict[int, str]  # setting group index -> raw value text
+    values: dict[int, str]  # setting group index -> value text, already in display units
     read_only: bool
+    visible: bool = True
+    minimum: str = ""
+    maximum: str = ""
+    step: str = ""
 
     @property
     def key(self) -> str:
@@ -38,16 +42,15 @@ class Setting:
         return self.uid or f"{self.path}/{self.internal}"
 
     def display(self, group: int = 1) -> str:
-        """Value as DIGSI shows it (INT values divided, unit appended)."""
+        """Value as DIGSI shows it, unit appended.
+
+        TEA-X stores values in display units already (an INT "Operate delay"
+        of 0.3 s has divisor 1000 because the device keeps milliseconds), so
+        the divisor is not applied here.
+        """
         raw = self.values.get(group)
         if raw is None:
             return ""
-        if self.type in ("INT", "FLOAT") and self.divisor not in (0, 1):
-            try:
-                num = float(raw) / self.divisor
-                raw = f"{num:g}"
-            except ValueError:
-                pass
         return f"{raw} {self.unit}".strip()
 
 
@@ -94,9 +97,12 @@ def load(path: str | Path) -> TeaX:
             stack.pop()
         elif tag == "Setting":
             values = {}
+            meta: dict[str, str] = {}
             for child in el:
                 if _tag(child) == "Group":
                     values[int(child.get("index", "1"))] = child.get("value", "")
+                elif _tag(child) == "MetaData":
+                    meta = dict(child.attrib)
             doc.settings.append(
                 Setting(
                     uid=el.get("visibleUniqueId", ""),
@@ -108,6 +114,10 @@ def load(path: str | Path) -> TeaX:
                     divisor=float(el.get("divisor", "1") or 1),
                     values=values,
                     read_only=el.get("isReadOnly") == "true",
+                    visible=el.get("isVisible") != "false",
+                    minimum=meta.get("minValue", ""),
+                    maximum=meta.get("maxValue", ""),
+                    step=meta.get("stepSize", ""),
                 )
             )
             el.clear()

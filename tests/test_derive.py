@@ -1,0 +1,100 @@
+from pathlib import Path
+
+import pytest
+
+from siprotec_toolkit.capture import steplog
+from siprotec_toolkit.core import derive
+from siprotec_toolkit.formats import scl, teax, teax_model
+from siprotec_toolkit.generators import guide
+
+FIX = Path(__file__).parent / "fixtures"
+DEV = FIX / "teax" / "device.teax"
+BLANK = FIX / "teax" / "blank_device.teax"
+
+
+def test_device_model():
+    d = teax_model.load(DEV)
+    assert (d.name, d.device_type, d.project, d.app_template) == ("RELAY1", "7SX85", "LabProject", "AppType_TEST")
+    assert [(m.slot, m.type) for m in d.modules] == [("0", "CP300"), ("2", "PS201")]
+    assert d.modules[1].parts == [("F", "COM-ETH-BD-2FO")]
+    assert d.io == {"BinaryInput": 1, "Led": 1}
+    ap = d.access_points[0]
+    assert (ap.module, ap.ip, ap.protocols) == ("F:ETH-BD-2FO", "10.0.0.5", ["DIGSI 5", "Process bus client"])
+    fg = {g.name: g for g in d.function_groups}
+    assert fg["FEEDER PROT"].renamed and fg["Power system"].functions[0].renamed
+    mp = d.measuring_points[0]
+    assert (mp.name, mp.process_bus, mp.feeds) == ("MU_CT1", True, ["FEEDER PROT"])
+    assert {(r.signal, r.target) for r in d.routings} == {("Operate", "FaultLog"), ("Operate", "EventLog")}
+    assert d.iec_station == "IEC station 1"
+
+
+def test_setting_values_are_display_units():
+    s = teax.load(DEV).by_key()["20.1.1.6"]
+    assert s.display() == "0.3 s"  # divisor 1000 is the device's internal ms, not a scale on the export
+
+
+def _by_action(log):
+    return {s["action"]: s for s in log["steps"]}
+
+
+def test_derive_without_baseline_lists_values_and_collapses_off_stages():
+    log = derive.derive(teax.load(DEV), teax_model.load(DEV))
+    steplog.validate(log)
+    assert log["session"]["origin"] == "derived" and log["session"]["device"] == "7SX85"
+    stages = [s["stage"] for s in log["steps"]]
+    assert stages == sorted(stages, key=derive.STAGES.index)
+    oc = _by_action(log)["Set FEEDER PROT > 50/51 OC-3ph-B1"]
+    params = {c["param"]: c["to"] for c in oc["verified_changes"]}
+    assert params == {"Definite-T 1: Mode": "On", "Definite-T 1: Threshold": "1500",
+                      "Definite-T 1: Operate delay": "0.3", "Definite-T 2: Mode": "Off"}
+    assert "Definite-T 2" in oc["notes"] and "Threshold 30 to 40000 A" in oc["notes"]
+    route = _by_action(log)["Route signals to the FaultLog"]
+    assert route["verified_changes"][0]["param"].endswith("Definite-T 1 > Operate")
+    assert "Route signals to the EventLog" not in _by_action(log)  # default-heavy, skipped without baseline
+
+
+def test_derive_with_baseline_keeps_only_real_changes():
+    log = derive.derive(teax.load(DEV), teax_model.load(DEV),
+                        baseline=teax.load(BLANK), baseline_dev=teax_model.load(BLANK))
+    steps = _by_action(log)
+    oc = steps["Set FEEDER PROT > 50/51 OC-3ph-B1"]["verified_changes"]
+    assert oc == [{"param": "Definite-T 1: Threshold", "from": "1200", "to": "1500", "unit": "A"}]
+    ct = steps["Set Power system > MU_CT1"]["verified_changes"]
+    assert ct == [{"param": "CT 3-phase: Rated primary current", "from": "1", "to": "1000", "unit": "A"}]
+    fn = steps["Add the Power system function group and its functions"]["verified_changes"]
+    assert fn == [{"param": "Rename Meas.point I-3ph 1", "from": "Meas.point I-3ph 1", "to": "MU_CT1"}]
+    assert [c["param"] for c in steps["Route signals to the FaultLog"]["verified_changes"]] == [
+        "FEEDER PROT > 50/51 OC-3ph-B1 > Definite-T 1 > Operate"]
+    assert "Route signals to the EventLog" not in steps
+
+
+def test_derive_iec_steps_and_refs(tmp_path):
+    asked = []
+
+    def refs(q, prefer):
+        asked.append((q, prefer))
+        return [{"doc": "Manual", "page": 7}]
+
+    log = derive.derive(teax.load(DEV), teax_model.load(DEV), scd=scl.load(FIX / "scl" / "station.scd"),
+                        ied="SUB", refs=refs)
+    subs = [s for s in log["steps"] if s["action"].startswith("Subscribe SUB")]
+    assert len(subs) == 2 and all("import can clear" in s["notes"] for s in subs)
+    assert ("overcurrent protection phases", "device") in asked
+    assert all(s["manual_refs"] == [{"doc": "Manual", "page": 7}] for s in log["steps"])
+    steplog.save(log, tmp_path / "steplog.json")
+    html = guide.write(tmp_path).read_text(encoding="utf-8")
+    assert "Manual, p. 7" in html and "1500" in html
+
+
+def test_cli_derive(tmp_path, capsys):
+    from siprotec_toolkit.__main__ import main
+
+    assert main(["derive", str(DEV), str(tmp_path / "g"), "--baseline", str(BLANK),
+                 "--manuals", str(tmp_path / "none.db")]) == 0
+    assert (tmp_path / "g" / "guide.html").exists() and "steps" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("lib,words", [("FNType_Gnd_overcurrent_Bas", "overcurrent protection ground"),
+                                       ("FNType_MUCurrent_3ph", "measuring point current 3-phase")])
+def test_manual_topic(lib, words):
+    assert derive.manual_topic(lib) == words
