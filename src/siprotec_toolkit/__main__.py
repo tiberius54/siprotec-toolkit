@@ -3,6 +3,7 @@
   record <file.cfg> [...]     health check, phasors and event list per record
   diff <a.teax> <b.teax>      settings that differ between two exports
   find <file.teax> <text>     settings whose name or path contains text
+  scl <file.scd>              IEDs, GOOSE/SV control blocks, subscriptions, station checks
 """
 
 from __future__ import annotations
@@ -12,8 +13,9 @@ from collections import Counter
 
 from siprotec_toolkit.core import fault_analysis as fa
 from siprotec_toolkit.core import record_health as rh
+from siprotec_toolkit.core import scl_checks as sc
 from siprotec_toolkit.core import settings_diff as sd
-from siprotec_toolkit.formats import comtrade, teax
+from siprotec_toolkit.formats import comtrade, scl, teax
 
 PHASE_CURRENT = (":I A", ":I B", ":I C")
 
@@ -58,6 +60,23 @@ def cmd_find(path: str, text: str) -> None:
         print(f"  {s.uid:22s} {s.path} > {s.name} = {s.display()}")
 
 
+def cmd_scl(path: str) -> None:
+    doc = scl.load(path)
+    print(f"{doc.header_id} v{doc.header_version} rev {doc.header_revision} ({doc.tool})")
+    for i in doc.ieds.values():
+        print(f"  IED {i.name}: {i.type} {i.config_version}")
+    for c in doc.control_blocks:
+        a = c.address
+        print(f"  {c.kind:5s} {c.ref}  dataset {c.dataset} ({len(c.fcdas)} items)  "
+              f"MAC {a.get('MAC-Address', '?')} APPID {a.get('APPID', '?')}  subscribers {c.subscribers}")
+    for (sub, cb), n in sc.subscriptions(doc).items():
+        print(f"  {sub} <- {cb}: {n} input(s)")
+    issues = sc.check(doc)
+    print(f"  {len(issues)} issue(s)")
+    for i in issues:
+        print(f"   [{i.severity}] {i.rule}: {i.where}: {i.detail}")
+
+
 def main(argv: list[str]) -> int:
     if len(argv) >= 2 and argv[0] == "record":
         cmd_record(argv[1:])
@@ -65,6 +84,8 @@ def main(argv: list[str]) -> int:
         cmd_diff(argv[1], argv[2])
     elif len(argv) == 3 and argv[0] == "find":
         cmd_find(argv[1], argv[2])
+    elif len(argv) == 2 and argv[0] == "scl":
+        cmd_scl(argv[1])
     else:
         print(__doc__)
         return 2
