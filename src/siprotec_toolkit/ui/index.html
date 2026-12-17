@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay Engineering Toolkit</title>
+<style>
+:root{
+  --ink:#000028; --petrol:#009999; --petrol-dark:#007a7a; --petrol-tint:#e5f5f5;
+  --text:#1b1b2b; --muted:#5e6070; --line:#d9dbe0; --bg:#f3f3f0; --card:#ffffff;
+  --good:#007a3d; --warn:#b26a00; --bad:#c0262d;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894;
+}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 "Segoe UI",Arial,Helvetica,sans-serif;color:var(--text);background:var(--bg)}
+header{background:var(--ink);color:#fff;padding:0 32px;display:flex;align-items:center;gap:32px;height:64px}
+header h1{font-size:18px;font-weight:600;margin:0;letter-spacing:.2px}
+header h1 span{color:var(--petrol)}
+nav{display:flex;gap:4px;height:100%}
+nav button{background:none;border:0;color:#c8c9d3;font:inherit;padding:0 16px;cursor:pointer;border-bottom:3px solid transparent}
+nav button:hover{color:#fff}
+nav button.on{color:#fff;border-bottom-color:var(--petrol)}
+.safety{margin-left:auto;font-size:12px;color:#9fe0e0;border:1px solid #2b6c74;padding:4px 10px;border-radius:2px}
+main{max-width:1200px;margin:0 auto;padding:28px 32px 64px}
+section{display:none} section.on{display:block}
+h2{font-size:22px;font-weight:600;margin:0 0 4px;color:var(--ink)}
+.lead{color:var(--muted);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);padding:20px 24px;margin-bottom:16px}
+.card h3{margin:0 0 12px;font-size:15px;font-weight:600;color:var(--ink)}
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);min-width:240px;flex:1}
+input[type=text],input[type=file]{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#fff;width:100%}
+input[type=text]:focus{outline:2px solid var(--petrol);outline-offset:-1px}
+.btn{background:var(--petrol);color:#fff;border:0;font:inherit;font-weight:600;padding:9px 20px;cursor:pointer}
+.btn:hover{background:var(--petrol-dark)} .btn:disabled{background:#9aa;cursor:default}
+.btn.ghost{background:#fff;color:var(--petrol-dark);border:1px solid var(--petrol)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--muted);border-bottom:2px solid var(--line);padding:6px 10px;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:6px 10px;vertical-align:top}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+tr:hover td{background:#fafafa}
+.mono{font-family:Consolas,"Courier New",monospace;font-size:12px}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.kv div{border-left:3px solid var(--petrol);padding:2px 10px}
+.kv b{display:block;font-size:12px;color:var(--muted);font-weight:400}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:2px;white-space:nowrap}
+.tag.critical,.tag.error{background:#fbe9ea;color:var(--bad)} .tag.warning{background:#fff3e0;color:var(--warn)}
+.tag.info{background:#eef0f3;color:var(--muted)} .tag.ok{background:#e6f4ec;color:var(--good)}
+.tag.on{background:var(--petrol-tint);color:var(--petrol-dark)}
+.msg{padding:10px 14px;margin-bottom:16px;border-left:4px solid var(--bad);background:#fbe9ea;display:none}
+.busy{color:var(--muted);display:none;margin-left:8px}
+.empty{color:var(--muted);padding:8px 0}
+.charts{display:grid;gap:20px}
+.chart{position:relative}
+.chart svg{width:100%;height:auto;display:block}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin:2px 0 4px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line);box-shadow:0 2px 6px rgba(0,0,40,.12);padding:6px 10px;font-size:12px;display:none;white-space:nowrap}
+.tip b{color:var(--ink)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:900px){.split{grid-template-columns:1fr}header{padding:0 16px}main{padding:20px 16px}}
+footer{color:var(--muted);font-size:12px;text-align:center;padding:24px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Relay Engineering <span>Toolkit</span></h1>
+  <nav id="nav">
+    <button data-tab="records" class="on">Fault records</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="edit">Edit a copy</button>
+    <button data-tab="station">IEC 61850 station</button>
+    <button data-tab="guides">Guides</button>
+  </nav>
+  <div class="safety">Offline files only · never loads to a relay</div>
+</header>
+
+<main>
+<div class="msg" id="msg"></div>
+
+<!-- Fault records -->
+<section id="records" class="on">
+  <h2>Fault record analysis</h2>
+  <p class="lead">Choose the .cfg and .dat of one COMTRADE record (add the .hdr for trigger details).</p>
+  <div class="card"><div class="row">
+    <label class="f">Record files<input type="file" id="recFiles" multiple accept=".cfg,.dat,.hdr,.inf,.CFG,.DAT,.HDR,.INF"></label>
+    <button class="btn" id="recGo">Analyze</button><span class="busy" id="recBusy">Analyzing…</span>
+  </div></div>
+  <div id="recOut"></div>
+</section>
+
+<!-- Settings -->
+<section id="settings">
+  <h2>Settings</h2>
+  <p class="lead">Compare two TEA-X exports, or look up settings and their DIGSI ids in one export.</p>
+  <div class="split">
+    <div class="card"><h3>Compare exports</h3>
+      <div class="row">
+        <label class="f">Before (.teax)<input type="file" id="diffA" accept=".teax"></label>
+        <label class="f">After (.teax)<input type="file" id="diffB" accept=".teax"></label>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="diffGo">Compare</button><span class="busy" id="diffBusy">Comparing…</span></div>
+    </div>
+    <div class="card"><h3>Find settings</h3>
+      <div class="row">
+        <label class="f">Export (.teax)<input type="file" id="findFile" accept=".teax"></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="f">Name, function or internal name<input type="text" id="findText" placeholder="e.g. Definite-T 2, Slope, Rated current"></label>
+        <button class="btn" id="findGo">Search</button><span class="busy" id="findBusy">Searching…</span>
+      </div>
+    </div>
+  </div>
+  <div id="setOut"></div>
+</section>
+
+<!-- Edit -->
+<section id="edit">
+  <h2>Edit a copy</h2>
+  <p class="lead">Changes values in a new TEA-X file. Import it into a <b>project copy</b>, re-export, and compare to prove only these settings changed.</p>
+  <div class="card">
+    <div class="row">
+      <label class="f">Source export (.teax)<input type="file" id="editFile" accept=".teax"></label>
+      <label class="f">Find setting to change<input type="text" id="editText" placeholder="e.g. Threshold"></label>
+      <button class="btn ghost" id="editFind">Find</button><span class="busy" id="editBusy">Working…</span>
+    </div>
+  </div>
+  <div id="editPick"></div>
+  <div id="editOut"></div>
+</section>
+
+<!-- Station -->
+<section id="station">
+  <h2>IEC 61850 station check</h2>
+  <p class="lead">Choose an SCD (or CID/IID) to list IEDs, GOOSE and sampled-value streams, subscriptions and consistency issues.</p>
+  <div class="card"><div class="row">
+    <label class="f">SCL file<input type="file" id="sclFile" accept=".scd,.cid,.iid,.icd,.SCD"></label>
+    <button class="btn" id="sclGo">Check</button><span class="busy" id="sclBusy">Checking…</span>
+  </div></div>
+  <div id="sclOut"></div>
+</section>
+
+<!-- Guides -->
+<section id="guides">
+  <h2>Training guides</h2>
+  <p class="lead">Sessions recorded with <span class="mono">siprotec-record</span>. Open a guide, then print to PDF from the browser if needed.</p>
+  <div class="card"><div id="guideOut" class="empty">Loading…</div></div>
+</section>
+</main>
+<footer id="foot">Relay Engineering Toolkit</footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = (v, d=1) => v === null || v === undefined ? "–" : Number(v).toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
+
+// tabs
+$("#nav").addEventListener("click", e => {
+  const t = e.target.dataset.tab; if (!t) return;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === t));
+  if (t === "guides") loadGuides();
+});
+
+function showError(err){ const m=$("#msg"); m.textContent=err; m.style.display=err?"block":"none"; }
+function readFile(f){ return new Promise((ok,bad)=>{ const r=new FileReader(); r.onload=()=>ok({name:f.name,b64:r.result.split(",")[1]}); r.onerror=bad; r.readAsDataURL(f); }); }
+async function api(path, body, busy){
+  showError(""); if (busy) busy.style.display="inline";
+  try{
+    const r = await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const j = await r.json(); if (!r.ok) throw new Error(j.error||r.statusText); return j;
+  } catch(e){ showError(e.message); throw e; }
+  finally{ if (busy) busy.style.display="none"; }
+}
+const sevTag = s => `<span class="tag ${esc(s)}">${esc(s)}</span>`;
+
+// ---------- Fault records ----------
+$("#recGo").onclick = async () => {
+  const files=[...$("#recFiles").files]; if(!files.length) return showError("Choose the record's .cfg and .dat files.");
+  const j = await api("/api/record",{files:await Promise.all(files.map(readFile))},$("#recBusy"));
+  const h=j.header||{};
+  let html=`<div class="card"><h3>Record</h3><div class="kv">
+    <div><b>Fault number</b>${esc(h["Fault number"]||"–")}</div>
+    <div><b>Station / device</b>${esc(j.station)} · ${esc(j.device)}</div>
+    <div><b>Start</b>${esc(j.start)}</div>
+    <div><b>Trigger</b>${esc(h["Trigger name"]||"–")}</div>
+    <div><b>Sampling</b>${fmt(j.rate_hz,0)} Hz · ${fmt(j.line_hz,0)} Hz system · ${j.samples} samples</div></div></div>`;
+  // health
+  const groups={}; j.health.forEach(f=>{const k=f.severity+"|"+f.rule;(groups[k]=groups[k]||[]).push(f);});
+  html+=`<div class="card"><h3>Data health</h3>`+(j.health.length?`<table><tr><th>Severity</th><th>Problem</th><th>Channels</th><th>Example evidence</th></tr>`+
+    Object.entries(groups).map(([k,fs])=>{const [s,r]=k.split("|");return `<tr><td>${sevTag(s)}</td><td>${esc(r.replaceAll("_"," "))}</td><td class="num">${fs.length}</td><td>${esc(fs[0].channel)}<br><span class="mono">${esc(fs[0].detail)}</span></td></tr>`}).join("")+`</table>`
+    :`<span class="tag ok">no problems found</span>`)+`</div>`;
+  // waveforms
+  html+=`<div class="card"><h3>Waveforms</h3><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><p class="lead" style="margin:0">Time relative to trigger. Hover to read values.</p>
+    <div><button class="btn ghost" data-win="-100,200">−100 to +200 ms</button> <button class="btn ghost" data-win="all">Whole record</button></div></div><div class="charts" id="waves"></div></div>`;
+  // phasors
+  if (j.phasors.length) html+=`<div class="card"><h3>Phase currents, fundamental RMS (primary)</h3><table><tr><th>Channel</th><th style="text-align:right">Pre-trigger</th><th style="text-align:right">Max in record</th><th style="text-align:right">At</th></tr>`+
+    j.phasors.map(p=>`<tr><td>${esc(p.channel)}</td><td class="num">${fmt(p.pre_fault)} ${esc(p.unit)}</td><td class="num">${fmt(p.peak)} ${esc(p.unit)}</td><td class="num">${fmt(p.peak_t_ms)} ms</td></tr>`).join("")+`</table></div>`;
+  // events
+  html+=`<div class="card"><h3>Sequence of events</h3><table><tr><th style="text-align:right">Time</th><th>State</th><th>Signal</th></tr>`+
+    j.events.map(e=>`<tr><td class="num">${e.t_ms<0?"before":fmt(e.t_ms)+" ms"}</td><td>${e.state?'<span class="tag on">ON</span>':'<span class="tag info">off</span>'}</td><td>${esc(e.channel)}</td></tr>`).join("")+`</table></div>`;
+  $("#recOut").innerHTML=html;
+  const setWin=win=>{ $("#waves").innerHTML=""; drawWaves(j.wave, win==="all"?null:win.split(",").map(Number));
+    document.querySelectorAll("[data-win]").forEach(b=>b.classList.toggle("ghost", b.dataset.win!==win)); };
+  document.querySelectorAll("[data-win]").forEach(b=>b.onclick=()=>setWin(b.dataset.win));
+  setWin("-100,200");
+};
+
+function drawWaves(w0, win){
+  let w=w0;
+  if (win){ const idx=w0.t_ms.map((v,i)=>v>=win[0]&&v<=win[1]?i:-1).filter(i=>i>=0);
+    if (idx.length>2) w={t_ms:idx.map(i=>w0.t_ms[i]), series:w0.series.map(s=>({...s,y:idx.map(i=>s.y[i])}))}; }
+  const host=$("#waves"); const groups={};
+  w.series.forEach(s=>{ const g=s.name.split(":")[0]; (groups[g]=groups[g]||[]).push(s); });
+  const colors=["var(--s1)","var(--s2)","var(--s3)"];
+  Object.entries(groups).forEach(([g,ss])=>{
+    ss=ss.filter(s=>/:(I|V) [ABC]$/.test(s.name)).slice(0,3); if(!ss.length) return;
+    const W=1100,H=200,L=56,R=16,T=10,B=28, t=w.t_ms;
+    const ys=ss.flatMap(s=>s.y.filter(v=>v!==null)); const ymax=Math.max(1e-9,...ys.map(Math.abs))*1.08;
+    const x=v=>L+(v-t[0])/(t[t.length-1]-t[0])*(W-L-R), y=v=>T+(1-(v+ymax)/(2*ymax))*(H-T-B);
+    const ticks=niceTicks(t[0],t[t.length-1],8);
+    let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(g)} waveforms">`;
+    svg+=`<line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="#d9dbe0"/>`;
+    ticks.forEach(v=>{svg+=`<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H-B}" stroke="#eef0f3"/><text x="${x(v)}" y="${H-8}" font-size="11" fill="#5e6070" text-anchor="middle">${v} ms</text>`});
+    if (t[0]<0 && t[t.length-1]>0) svg+=`<line x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${H-B}" stroke="var(--ink)" stroke-dasharray="4 3"/><text x="${x(0)+4}" y="${T+10}" font-size="11" fill="var(--ink)">trigger</text>`;
+    [ymax*0.9,-ymax*0.9].forEach(v=>{svg+=`<text x="${L-6}" y="${y(v)+4}" font-size="11" fill="#5e6070" text-anchor="end">${fmt(v,0)}</text>`});
+    ss.forEach((s,i)=>{ let d=""; s.y.forEach((v,k)=>{ if(v===null) return; d+=(d?"L":"M")+x(t[k]).toFixed(1)+" "+y(v).toFixed(1); });
+      svg+=`<path d="${d}" fill="none" stroke="${colors[i]}" stroke-width="1.5" stroke-linejoin="round"/>`; });
+    svg+=`<line class="xh" x1="0" x2="0" y1="${T}" y2="${H-B}" stroke="#5e6070" visibility="hidden"/><rect x="${L}" y="${T}" width="${W-L-R}" height="${H-T-B}" fill="transparent"/></svg>`;
+    const div=document.createElement("div"); div.className="chart";
+    div.innerHTML=`<div class="legend"><b style="color:var(--ink)">${esc(g)}</b> (${esc(ss[0].unit)})`+ss.map((s,i)=>`<span><i style="background:${colors[i]}"></i>${esc(s.name.split(":").pop())}</span>`).join("")+`</div>${svg}<div class="tip"></div>`;
+    host.appendChild(div);
+    const el=div.querySelector("svg"), tip=div.querySelector(".tip"), xh=div.querySelector(".xh");
+    el.addEventListener("mousemove",ev=>{
+      const r=el.getBoundingClientRect(), px=(ev.clientX-r.left)/r.width*W; if(px<L||px>W-R){tip.style.display="none";xh.setAttribute("visibility","hidden");return;}
+      const tv=t[0]+(px-L)/(W-L-R)*(t[t.length-1]-t[0]); let k=0,best=1e18; t.forEach((v,i)=>{const dd=Math.abs(v-tv); if(dd<best){best=dd;k=i;}});
+      xh.setAttribute("x1",x(t[k])); xh.setAttribute("x2",x(t[k])); xh.setAttribute("visibility","visible");
+      tip.innerHTML=`<b>${fmt(t[k])} ms</b><br>`+ss.map((s,i)=>`<i style="display:inline-block;width:10px;height:3px;background:${colors[i]};margin-right:6px;vertical-align:middle"></i>${esc(s.name.split(":").pop())}: ${fmt(s.y[k])} ${esc(s.unit)}`).join("<br>");
+      tip.style.display="block"; const left=(x(t[k])/W)*r.width; tip.style.left=Math.min(left+12,r.width-160)+"px"; tip.style.top="24px";
+    });
+    el.addEventListener("mouseleave",()=>{tip.style.display="none";xh.setAttribute("visibility","hidden");});
+  });
+}
+function niceTicks(a,b,n){ const span=b-a, raw=span/n, mag=Math.pow(10,Math.floor(Math.log10(raw))); const step=[1,2,5,10].map(m=>m*mag).find(s=>span/s<=n)||raw; if(!(step>0)) return [];
+  const out=[]; for(let v=Math.ceil(a/step)*step; v<=b; v+=step) out.push(Math.round(v)); return out; }
+
+// ---------- Settings ----------
+function changesTable(ch){
+  if(!ch.length) return `<span class="tag ok">no setting differences</span>`;
+  return `<table><tr><th>Change</th><th>Function</th><th>Setting</th><th>Group</th><th>Before</th><th>After</th><th>Id</th></tr>`+
+    ch.map(c=>`<tr><td><span class="tag ${({changed:"on",added:"ok",removed:"warning"})[c.kind]}">${esc(c.kind)}</span></td><td>${esc(c.path)}</td><td>${esc(c.name)}</td><td class="num">${c.group??""}</td><td>${esc(c.before)}</td><td><b>${esc(c.after)}</b></td><td class="mono">${esc(c.key)}</td></tr>`).join("")+`</table>`;
+}
+$("#diffGo").onclick = async () => {
+  const a=$("#diffA").files[0], b=$("#diffB").files[0]; if(!a||!b) return showError("Choose both exports.");
+  const j=await api("/api/diff",{a:await readFile(a),b:await readFile(b)},$("#diffBusy"));
+  $("#setOut").innerHTML=`<div class="card"><h3>${j.changes.length} difference(s): ${esc(j.a.name)} → ${esc(j.b.name)}</h3>
+    <p class="lead" style="margin:0 0 10px">Matched on DIGSI setting ids, so element ids that DIGSI regenerates on every export are ignored.</p>${changesTable(j.changes)}</div>`;
+};
+function settingsTable(rows){
+  return `<table><tr><th>Function</th><th>Setting</th><th>Value</th><th>Id</th><th></th></tr>`+
+    rows.map(s=>`<tr><td>${esc(s.path)}</td><td>${esc(s.name)}</td><td>${esc(s.value)}</td><td class="mono">${esc(s.uid)}</td><td>${s.read_only?'<span class="tag info">read-only</span>':""}</td></tr>`).join("")+`</table>`;
+}
+$("#findGo").onclick = async () => {
+  const f=$("#findFile").files[0]; if(!f) return showError("Choose an export.");
+  const j=await api("/api/find",{file:await readFile(f),text:$("#findText").value},$("#findBusy"));
+  $("#setOut").innerHTML=`<div class="card"><h3>${j.settings.length} of ${j.total} settings · ${esc(j.project)} · app ${esc(j.version)} · ${esc(j.hardware.join(", "))}</h3>${settingsTable(j.settings)}</div>`;
+};
+$("#findText").addEventListener("keydown",e=>{ if(e.key==="Enter") $("#findGo").click(); });
+
+// ---------- Edit ----------
+$("#editFind").onclick = async () => {
+  const f=$("#editFile").files[0]; if(!f) return showError("Choose the source export.");
+  const j=await api("/api/find",{file:await readFile(f),text:$("#editText").value},$("#editBusy"));
+  const rows=j.settings.filter(s=>!s.read_only);
+  $("#editPick").innerHTML=`<div class="card"><h3>Enter new raw values (as stored in TEA-X; INT values are before the divisor)</h3>
+    <table><tr><th>Function</th><th>Setting</th><th>Current</th><th>Raw</th><th>New raw value</th></tr>`+
+    rows.map(s=>`<tr><td>${esc(s.path)}</td><td>${esc(s.name)}</td><td>${esc(s.value)}</td><td class="mono">${esc(s.raw)}</td><td><input type="text" data-uid="${esc(s.uid)}" style="width:120px"></td></tr>`).join("")+
+    `</table><div class="row" style="margin-top:14px"><label class="f">Output file name<input type="text" id="editName" value="${esc(f.name.replace(/\.teax$/i,""))}_edited.teax"></label>
+    <button class="btn" id="editGo">Write new file</button></div></div>`;
+  $("#editGo").onclick = async () => {
+    const changes={}; document.querySelectorAll("#editPick input[data-uid]").forEach(i=>{ if(i.value.trim()) changes[i.dataset.uid]=i.value.trim(); });
+    const r=await api("/api/edit",{file:await readFile(f),changes,out_name:$("#editName").value},$("#editBusy"));
+    const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.b64),c=>c.charCodeAt(0))],{type:"application/xml"}));
+    $("#editOut").innerHTML=`<div class="card"><h3>Verified: the new file differs from the source only in these settings</h3>${changesTable(r.changes)}
+      <div class="row" style="margin-top:14px"><a class="btn" href="${url}" download="${esc(r.name)}" style="text-decoration:none">Download ${esc(r.name)}</a></div>
+      <p class="lead" style="margin:12px 0 0">Next: import into a project copy in DIGSI, re-export, and compare the re-export with this file on the Settings tab.</p></div>`;
+  };
+};
+
+// ---------- Station ----------
+$("#sclGo").onclick = async () => {
+  const f=$("#sclFile").files[0]; if(!f) return showError("Choose an SCL file.");
+  const j=await api("/api/scl",{file:await readFile(f)},$("#sclBusy"));
+  const errs=j.issues.filter(i=>i.severity!=="info").length;
+  let html=`<div class="card"><h3>${esc(j.header.id)} · version ${esc(j.header.version)} rev ${esc(j.header.revision)}</h3><div class="kv">`+
+    j.ieds.map(i=>`<div><b>${esc(i.type)} · ${esc(i.config_version)}</b>${esc(i.name)}</div>`).join("")+
+    `<div><b>Consistency</b>${errs?`<span class="tag error">${errs} issue(s)</span>`:`<span class="tag ok">no errors or warnings</span>`}</div></div></div>`;
+  html+=`<div class="card"><h3>Published streams</h3><table><tr><th>Type</th><th>Control block</th><th>Dataset</th><th style="text-align:right">Items</th><th>MAC</th><th>APPID</th><th>Subscribers</th></tr>`+
+    j.control_blocks.map(c=>`<tr><td><span class="tag on">${esc(c.kind==="SMV"?"SV":c.kind)}</span></td><td class="mono">${esc(c.ref)}</td><td>${esc(c.dataset)}</td><td class="num">${c.items}</td><td class="mono">${esc(c.address["MAC-Address"]||"–")}</td><td class="mono">${esc(c.address["APPID"]||"–")}</td><td>${esc(c.subscribers.join(", "))}</td></tr>`).join("")+`</table></div>`;
+  html+=`<div class="card"><h3>Subscriptions</h3><table><tr><th>Subscriber</th><th>Receives from</th><th style="text-align:right">Inputs</th></tr>`+
+    j.subscriptions.map(s=>`<tr><td>${esc(s.subscriber)}</td><td class="mono">${esc(s.control_block)}</td><td class="num">${s.inputs}</td></tr>`).join("")+`</table></div>`;
+  html+=`<div class="card"><h3>Issues</h3>`+(j.issues.length?`<table><tr><th>Severity</th><th>Rule</th><th>Where</th><th>Detail</th></tr>`+
+    j.issues.map(i=>`<tr><td>${sevTag(i.severity)}</td><td>${esc(i.rule.replaceAll("_"," "))}</td><td>${esc(i.where)}</td><td>${esc(i.detail)}</td></tr>`).join("")+`</table>`:`<span class="tag ok">none</span>`)+`</div>`;
+  $("#sclOut").innerHTML=html;
+};
+
+// ---------- Guides ----------
+async function loadGuides(){
+  const r=await fetch("/api/sessions"); const j=await r.json();
+  $("#guideOut").innerHTML = j.sessions.length ? `<table><tr><th>Session</th><th>Device</th><th>Started</th><th style="text-align:right">Steps</th><th></th></tr>`+
+    j.sessions.map(s=>`<tr><td>${esc(s.title||s.id)}${s.error?`<br><span class="tag error">${esc(s.error)}</span>`:""}</td><td>${esc(s.device)}</td><td>${esc((s.started||"").slice(0,16).replace("T"," "))}</td><td class="num">${s.steps??""}</td>
+      <td>${s.guide?`<a href="/sessions/${encodeURIComponent(s.id)}/guide.html" target="_blank">Open guide</a>`:'<span class="tag info">not built</span>'}</td></tr>`).join("")+`</table>`
+    : `No sessions yet in <span class="mono">${esc(j.root)}</span>. Record one with <span class="mono">siprotec-record</span>.`;
+}
+fetch("/api/info").then(r=>r.json()).then(j=>$("#foot").textContent=`Relay Engineering Toolkit ${j.version} · runs locally on this computer`);
+</script>
+</body>
+</html>

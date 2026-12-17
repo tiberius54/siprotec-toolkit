@@ -35,6 +35,17 @@ pip install -e .[all,dev]
 pytest
 ```
 
+## Web UI
+
+```
+siprotec-ui            # opens http://127.0.0.1:8765 (this computer only)
+```
+
+Tabs: fault records (health, waveforms, phasors, events), settings (compare,
+find), edit a copy (writes a new TEA-X, verified by diff), IEC 61850 station
+check, and recorded training guides. Run it from the repo folder so the
+Guides tab finds `sessions/`.
+
 ## Use
 
 ```

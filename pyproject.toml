@@ -15,6 +15,7 @@ dev = ["pytest>=8", "pillow>=10", "mcp>=2,<3"]
 siprotec = "siprotec_toolkit.__main__:_entry"
 siprotec-record = "siprotec_toolkit.capture.recorder_app:main"
 siprotec-mcp = "siprotec_toolkit.mcp_server.server:main"
+siprotec-ui = "siprotec_toolkit.ui.web:main"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -24,7 +25,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-siprotec_toolkit = ["capture/*.json"]
+siprotec_toolkit = ["capture/*.json", "ui/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

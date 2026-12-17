@@ -1,0 +1,242 @@
+"""Local web UI for the toolkit.
+
+    siprotec-ui [--port 8765] [--sessions sessions] [--no-browser]
+
+Serves one page on http://127.0.0.1:<port> (loopback only). Files chosen in
+the browser are sent to this process, processed with the toolkit and kept in
+a temporary folder that is deleted on exit. Nothing here talks to a relay.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import math
+import shutil
+import tempfile
+import threading
+import webbrowser
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+from siprotec_toolkit import __version__
+from siprotec_toolkit.capture import steplog
+from siprotec_toolkit.core import fault_analysis as fa
+from siprotec_toolkit.core import record_health as rh
+from siprotec_toolkit.core import scl_checks as sc
+from siprotec_toolkit.core import settings_diff as sd
+from siprotec_toolkit.formats import comtrade, scl, teax
+from siprotec_toolkit.formats.teax_write import edit_file
+
+MAX_BODY = 200 * 1024 * 1024
+WAVE_POINTS = 1200
+
+
+def _clean(obj):
+    """JSON-safe: NaN/inf become None."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _clean(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_clean(v) for v in obj]
+    return obj
+
+
+class Workspace:
+    """Uploaded files live here, named by the browser's file name."""
+
+    def __init__(self) -> None:
+        self.dir = Path(tempfile.mkdtemp(prefix="siprotec-ui-"))
+
+    def save(self, f: dict, sub: str = "") -> Path:
+        name = Path(f["name"]).name  # strip any path the browser sent
+        d = self.dir / sub if sub else self.dir
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / name
+        p.write_bytes(base64.b64decode(f["b64"]))
+        return p
+
+    def close(self) -> None:
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+# ---- API handlers (plain functions, tested directly) -------------------------
+
+def api_record(ws: Workspace, body: dict) -> dict:
+    sub = f"rec{len(list(ws.dir.glob('rec*')))}"
+    paths = [ws.save(f, sub) for f in body["files"]]
+    cfg = next((p for p in paths if p.suffix.lower() == ".cfg"), None)
+    if not cfg:
+        raise ValueError("choose the .cfg and .dat files of a record (and the .hdr if you have it)")
+    rec = comtrade.load(cfg)
+    times = rec.times_s()
+    trig = fa.trigger_index(rec)
+    t0 = times[trig] if times else 0.0
+    step = max(1, rec.n_samples // WAVE_POINTS)
+    phases = [c for c in rec.analogs if c.name.endswith((":I A", ":I B", ":I C")) and c.scaling_is_finite]
+    waves = [
+        {"name": c.name, "unit": c.unit, "y": c.values()[::step]}
+        for c in rec.analogs if c.scaling_is_finite and c.unit in ("A", "kV", "V")
+    ]
+    return _clean({
+        "station": rec.station, "device": rec.device_id, "start": str(rec.start), "header": rec.header,
+        "samples": rec.n_samples, "rate_hz": rec.rates[0][0], "line_hz": rec.line_freq,
+        "health": [asdict(f) for f in rh.check_record(rec)],
+        "phasors": [asdict(p) for p in fa.phasor_summary(rec, [c.name for c in phases])] if phases else [],
+        "events": [asdict(e) for e in fa.sequence_of_events(rec)],
+        "wave": {"t_ms": [(t - t0) * 1000 for t in times[::step]], "series": waves},
+    })
+
+
+def api_diff(ws: Workspace, body: dict) -> dict:
+    a, b = ws.save(body["a"], "diff_a"), ws.save(body["b"], "diff_b")
+    da, db = teax.load(a), teax.load(b)
+    changes = sd.diff(da, db)
+    return {"a": {"name": a.name, "project": da.project, "settings": len(da.settings)},
+            "b": {"name": b.name, "project": db.project, "settings": len(db.settings)},
+            "changes": [asdict(c) for c in changes]}
+
+
+def api_find(ws: Workspace, body: dict) -> dict:
+    p = ws.save(body["file"], "find")
+    d = teax.load(p)
+    hits = d.find(body.get("text", ""))[:300]
+    return {"project": d.project, "version": d.app_config_version, "hardware": d.hardware,
+            "total": len(d.settings),
+            "settings": [{"uid": s.uid, "path": s.path, "name": s.name, "value": s.display(),
+                          "raw": s.values.get(1, ""), "read_only": s.read_only} for s in hits]}
+
+
+def api_edit(ws: Workspace, body: dict) -> dict:
+    src = ws.save(body["file"], "edit_src")
+    changes = {k: str(v) for k, v in body["changes"].items() if str(v).strip() != ""}
+    if not changes:
+        raise ValueError("no values to change")
+    out_name = body.get("out_name") or f"{src.stem}_edited{src.suffix}"
+    out = ws.dir / "edit_out" / Path(out_name).name
+    out.parent.mkdir(exist_ok=True)
+    if out.exists():
+        out.unlink()
+    edit_file(src, out, list(changes.items()))
+    diff = sd.diff(teax.load(src), teax.load(out))
+    return {"name": out.name, "b64": base64.b64encode(out.read_bytes()).decode(),
+            "changes": [asdict(c) for c in diff]}
+
+
+def api_scl(ws: Workspace, body: dict) -> dict:
+    p = ws.save(body["file"], "scl")
+    doc = scl.load(p)
+    return {
+        "header": {"id": doc.header_id, "version": doc.header_version, "revision": doc.header_revision, "tool": doc.tool},
+        "ieds": [asdict(i) for i in doc.ieds.values()],
+        "control_blocks": [{"ref": c.ref, "kind": c.kind, "dataset": c.dataset, "items": len(c.fcdas),
+                            "subscribers": c.subscribers, "address": c.address, "app_id": c.app_id}
+                           for c in doc.control_blocks],
+        "subscriptions": [{"subscriber": s, "control_block": cb, "inputs": n}
+                          for (s, cb), n in sc.subscriptions(doc).items()],
+        "issues": [asdict(i) for i in sc.check(doc)],
+    }
+
+
+def api_sessions(root: Path) -> dict:
+    out = []
+    if root.exists():
+        for log_path in sorted(root.glob("*/steplog.json")):
+            try:
+                log = steplog.load(log_path)
+            except Exception as e:  # noqa: BLE001 - show broken logs, don't hide them
+                out.append({"id": log_path.parent.name, "error": str(e)})
+                continue
+            s = log["session"]
+            out.append({"id": s["id"], "title": s["title"], "device": s.get("device", ""),
+                        "started": s.get("started", ""), "steps": len(log["steps"]),
+                        "guide": (log_path.parent / "guide.html").exists()})
+    return {"root": str(root.resolve()), "sessions": out}
+
+
+ROUTES = {"/api/record": api_record, "/api/diff": api_diff, "/api/find": api_find,
+          "/api/edit": api_edit, "/api/scl": api_scl}
+
+
+def make_handler(ws: Workspace, sessions_root: Path):
+    page = resources.files("siprotec_toolkit.ui").joinpath("index.html").read_bytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = f"siprotec-ui/{__version__}"
+
+        def log_message(self, fmt, *args):  # quiet console
+            pass
+
+        def _send(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, obj) -> None:
+            self._send(code, json.dumps(obj).encode(), "application/json")
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path in ("/", "/index.html"):
+                return self._send(200, page, "text/html; charset=utf-8")
+            if path == "/api/info":
+                return self._json(200, {"version": __version__})
+            if path == "/api/sessions":
+                return self._json(200, api_sessions(sessions_root))
+            if path.startswith("/sessions/") and path.endswith("/guide.html"):
+                sid = unquote(path.split("/")[2])
+                f = (sessions_root / sid / "guide.html").resolve()
+                if sessions_root.resolve() in f.parents and f.exists():
+                    return self._send(200, f.read_bytes(), "text/html; charset=utf-8")
+            self._json(404, {"error": "not found"})
+
+        def do_POST(self):
+            fn = ROUTES.get(urlparse(self.path).path)
+            if not fn:
+                return self._json(404, {"error": "not found"})
+            if self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}"):
+                return self._json(403, {"error": "cross-origin request refused"})
+            n = int(self.headers.get("Content-Length", 0))
+            if n > MAX_BODY:
+                return self._json(413, {"error": "file too large"})
+            try:
+                body = json.loads(self.rfile.read(n))
+                self._json(200, fn(ws, body))
+            except Exception as e:  # noqa: BLE001 - report to the page
+                self._json(400, {"error": f"{type(e).__name__}: {e}"})
+
+    return Handler
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Local web UI for siprotec-toolkit")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--sessions", default="sessions", help="folder with recorded sessions")
+    p.add_argument("--no-browser", action="store_true")
+    a = p.parse_args()
+
+    ws = Workspace()
+    httpd = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(ws, Path(a.sessions)))
+    url = f"http://127.0.0.1:{a.port}/"
+    print(f"Toolkit UI on {url}  (Ctrl+C to stop)")
+    if not a.no_browser:
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+        ws.close()
+
+
+if __name__ == "__main__":
+    main()
