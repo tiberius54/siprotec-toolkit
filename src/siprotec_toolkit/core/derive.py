@@ -217,7 +217,9 @@ def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None,
             more = f" (and {len(ranges) - 6} more)" if len(ranges) > 6 else ""
             notes.append("Allowed ranges: " + "; ".join(ranges[:6]) + more + ".")
         steps.append(_Step(
-            "Settings", f"Set {page}", f"Project tree > {dev.name} > Settings > {page}", changes,
+            "Settings", f"Set {page}",
+            (f"Project tree > {dev.name} > Safety and security > Network access security" if top == "Security" and fg_type.get(top) == "FGType_Security" and page == top
+             else f"Project tree > {dev.name} > Settings > {page}"), changes,
             why=_why_settings(fg_type.get(top, "device" if top in _DEVICE_LEVEL.values() else ""), func),
             notes=" ".join(notes),
             topic=manual_topic(fn_type.get(tuple(page.split(" > ")[:2]), "") or fg_type.get(top, "") or top),
@@ -296,7 +298,8 @@ _STANDARD_FGS = ("FGType_BinaryIO", "FGType_Recording", "FGType_Security", "FGTy
 
 def _function_steps(dev: Device, base: Device | None) -> list[_Step]:
     fgs, fns = _type_names(dev)
-    ui = f"Project tree > {dev.name} > Single-line configuration (functions from the Global DIGSI 5 library)"
+    ui = (f"Project tree > Single-line configuration (expand the {dev.name} block); new functions from "
+          f"Libraries > Global DIGSI 5 Library > Types; rename in Properties > Details > Name")
     why_add = ("Functions come from the global DIGSI 5 library; add only what the application needs, "
                "because each one costs function points.")
     steps: list[_Step] = []
@@ -382,7 +385,7 @@ def derive(
     hw += [{"param": f"Slot {m.slot} port {p}", "from": None, "to": t} for m in dev.modules for p, t in m.parts]
     steps.append(_Step(
         STAGES[1], "Check the hardware modules and plug-in communication modules",
-        f"Project tree > {dev.name} > Hardware and protocols", hw,
+        f"Project tree > {dev.name} > Hardware (Device view)", hw,
         why="The hardware view must match the device on the bench, or the configuration cannot be loaded.",
         topic="hardware and protocols plug-in module", manual="digsi",
     ))
@@ -391,7 +394,8 @@ def derive(
         ch += [{"param": f"Protocol: {p}", "from": None, "to": "on"} for p in ap.protocols]
         steps.append(_Step(
             STAGES[1], f"Set the Ethernet interface {ap.module}",
-            f"Project tree > {dev.name} > Hardware and protocols > {ap.module} > Properties", ch,
+            (f"Project tree > {dev.name} > Hardware > Device view: select port J > Properties > IP interface settings"
+             if ap.module.startswith("J:") else f"Project tree > {dev.name} > Protocols > {ap.module} (IP interfaces, Protocols)"), ch,
             why="Each Ethernet port needs its own subnet; protocols are switched on per port.",
             topic="Ethernet module IP address protocols", manual="digsi",
         ))
@@ -407,7 +411,7 @@ def derive(
         ch += [{"param": "Connected to function group", "from": None, "to": fg} for fg in mp.feeds]
         steps.append(_Step(
             STAGES[3], f"Route measuring point {mp.name} and connect it to its function groups",
-            f"Project tree > {dev.name} > Measuring-points routing, then Function-group connections", ch,
+            f"Project tree > {dev.name} > Measuring-points routing, then {dev.name} > Function-group connections", ch,
             why=("A process-bus measuring point gets its samples from a merging unit instead of the device's own CT inputs."
                  if mp.process_bus else "The measuring point ties physical CT/VT terminals to the functions that use them."),
             topic="measuring point routing function group connections", manual="device",
@@ -415,7 +419,7 @@ def derive(
     for st in dev.mu_streams:
         steps.append(_Step(
             STAGES[3], f"Publish {st.name} on port {st.port}",
-            f"Project tree > {dev.name} > Measuring-points routing", [
+            f"Project tree > {dev.name} > Protocols > F:ETH-BD-2FO > Protocols > Communication (select 9-2 Merg.unit)", [
                 {"param": "Stream", "from": None, "to": f"{st.name} ({st.stream_type})"},
                 *({"param": "Measuring point in stream", "from": None, "to": s} for s in st.sources),
             ],
@@ -443,7 +447,7 @@ def derive(
     for target, rs in by_target.items():
         steps.append(_Step(
             STAGES[5], f"Route signals to the {target}",
-            f"Project tree > {dev.name} > Information routing (column {target})",
+            f"Project tree > {dev.name} > Information routing (Destination > Logs > {target})",
             [{"param": f"{r.path} > {r.signal}", "from": None, "to": "X"} for r in rs],
             why="Routing decides which indications are logged, so commissioning and fault analysis have what they need.",
             notes=("Compared with the blank device. Some of these can appear on their own when a protocol or a "
@@ -455,7 +459,7 @@ def derive(
     if dev.iec_station:
         steps.append(_Step(
             STAGES[6], f"Add {dev.name} to the IEC 61850 station",
-            "Project tree > IEC 61850 stations", [{"param": "IEC 61850 station", "from": None, "to": dev.iec_station}],
+            "Project tree > IEC 61850 stations > Add new station (or open the existing station)", [{"param": "IEC 61850 station", "from": None, "to": dev.iec_station}],
             why="Only devices in an IEC 61850 station can exchange GOOSE and sampled values engineered in the System Configurator.",
             topic="IEC 61850 station add device", manual="digsi",
         ))
