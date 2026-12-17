@@ -547,8 +547,8 @@ def derive(
                  {"param": "Import overview", "from": None,
                   "to": "all checks green, including unconnected GOOSE inputs and unused supervision (LGOS/LSVS)"}],
                 why="DIGSI only uses the GOOSE and SV engineering after the station is imported back into the project.",
-                notes=("If DIGSI offers a Secondary-value update for a process-bus client, it would change that "
-                       "device's CT secondary values to the merging unit's ratio; leave it unticked unless that is intended. "
+                notes=("When DIGSI shows the Secondary-value update dialog, tick each process-bus client device so its "
+                       "CT secondary values follow the merging unit's ratio. "
                        "Then open Settings > Com. supervision and confirm each GOOSE/SV supervision references its "
                        "subscription: an import of a device TEA-X can clear these references."),
                 topic="import changes IEC 61850 System Configurator", manual="digsi",
