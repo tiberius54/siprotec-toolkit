@@ -119,10 +119,10 @@ class Device:
 
 _IO = {"BinaryInput", "BinaryOutput", "Led", "CurrentInput", "VoltageInput", "FunctionKey"}
 _PROTOCOL_NAMES: dict[str, str | None] = {
-    "DIGSIProtocol": "DIGSI 5",
+    "DIGSIProtocol": "DIGSI",
     "WebUIProtocol": "Web UI",
     "PRPProtocol": "PRP",
-    "LineModeProtocol": "Line mode",
+    "LineModeProtocol": "Line Mode",
     "PbClientSettings": "9-2 Client",
     "IEC61850Protocol": "IEC 61850",
     "MergingUnitSettings": "9-2 Merg.unit",
@@ -192,6 +192,8 @@ def load(path: str | Path) -> Device:
             elif tag == "IPV4" and cur_ap is not None:
                 cur_ap[0].ip = el.get("address", "")
                 cur_ap[0].mask = el.get("subnetMask", "")
+                cur_ap[0].network.update({f"IPV4.{k}": v for k, v in el.attrib.items()
+                                          if k not in ("address", "subnetMask")})
             elif tag in ("vLan", "MTUSettings") and cur_comm:
                 ap_net = ap_refs[-1][0].network if ap_refs else None
                 if ap_net is not None:

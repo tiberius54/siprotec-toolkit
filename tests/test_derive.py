@@ -19,7 +19,7 @@ def test_device_model():
     assert d.modules[1].parts == [("F", "COM-ETH-BD-2FO")]
     assert d.io == {"BinaryInput": 1, "Led": 1}
     ap = d.access_points[0]
-    assert (ap.module, ap.ip, ap.protocols) == ("F:ETH-BD-2FO", "10.0.0.5", ["DIGSI 5", "9-2 Client", "PRP", "IEEE 1588"])
+    assert (ap.module, ap.ip, ap.protocols) == ("F:ETH-BD-2FO", "10.0.0.5", ["DIGSI", "9-2 Client", "PRP", "IEEE 1588"])
     assert ap.options["IEEE 1588"]["slave"] == "true" and ap.network["vLan.vlanId"] == "0"
     fg = {g.name: g for g in d.function_groups}
     assert fg["FEEDER PROT"].renamed and fg["Power system"].functions[0].renamed
@@ -110,16 +110,23 @@ def test_manual_topic(lib, words):
     assert derive.manual_topic(lib) == words
 
 
-def test_port_steps_split_by_editor_section():
+def test_port_steps_follow_digsi_editor_pages():
     log = derive.derive(teax.load(DEV), teax_model.load(DEV), session_id="t")
     steps = _by_action(log)
-    main = steps["Set the Ethernet interface F:ETH-BD-2FO"]
-    params = {c["param"]: c["to"] for c in main["verified_changes"]}
-    assert params["9-2 Client: Sampling rate"] == "8kHz" and "Protocol: PRP" not in params
-    net = steps["Set the Ethernet interface F:ETH-BD-2FO: Network (IEEE 1588)"]
-    assert net["ui_path"].endswith("Protocols > F:ETH-BD-2FO > Network")
+    net = steps["Set the Ethernet interface F:ETH-BD-2FO: IP interface and Network (IEEE 1588)"]
+    assert net["ui_path"].endswith("IP interfaces, Protocols > Network, Settings > IEEE 1588")
     p = {c["param"]: c["to"] for c in net["verified_changes"]}
-    assert p["IEEE 1588: Slave only"] == "true" and p["VLAN ID"] == "0"
-    assert "PTP slave" in net["notes"]
-    assert "Set the Ethernet interface F:ETH-BD-2FO: Redundancy (PRP)" in steps
-    assert "Set the Ethernet interface F:ETH-BD-2FO: Service (DIGSI 5)" in steps
+    assert p["IP interfaces > IP address"] == "10.0.0.5"
+    assert p["IP interfaces > VLAN settings: Use VLAN tag"] == "off" and p["IP interfaces > VLAN settings: VLAN ID"] == "0"
+    assert p["Settings > IEEE 1588: Slave only"] == "on"
+    assert p["Settings > IEEE 1588: Clock type"] == "OC Slave Only"
+    assert "Settings > IEEE 1588: Clock priority 1" not in p  # hidden by DIGSI when Slave only is on
+    assert p["Protocols > Network: SNTP"] == "off"
+    assert "PTP slave" in net["notes"] and "greyed out" in net["notes"]
+    comm = {c["param"]: c["to"] for c in
+            steps["Set the Ethernet interface F:ETH-BD-2FO: Communication (9-2 Client)"]["verified_changes"]}
+    assert comm["Settings > 9-2 Client: Number of SMV channels"] == "8"
+    assert not any("Sampling rate" in k for k in comm)  # not shown in DIGSI
+    red = steps["Set the Ethernet interface F:ETH-BD-2FO: Redundancy (PRP)"]
+    assert red["verified_changes"][0]["to"] == "PRP"
+    assert "Set the Ethernet interface F:ETH-BD-2FO: Service (DIGSI)" in steps
