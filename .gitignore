@@ -1,0 +1,14 @@
+# Real customer/lab projects, records and captures never go in Git
+data/
+*.dig5
+*.tea-x
+*.teax
+*.scd
+*.cfg
+*.dat
+*.png
+!tests/fixtures/**
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "session": {
+    "id": "example-001",
+    "title": "Example: set differential pickup on a lab 7UT85",
+    "tool": "DIGSI 5",
+    "device": "7UT85",
+    "driver": "human",
+    "origin": "captured",
+    "scrubbed": true
+  },
+  "steps": [
+    {
+      "n": 1,
+      "stage": "Open the project",
+      "action": "Open the lab project copy",
+      "ui_path": "Project > Open",
+      "verified_changes": []
+    },
+    {
+      "n": 2,
+      "stage": "Configure differential protection",
+      "action": "Change the differential pickup",
+      "ui_path": "Settings > Transformer differential > General",
+      "screens": {"before": "002a.png", "after": "002b.png"},
+      "verified_changes": [{"param": "EXAMPLE_PARAM", "from": "A", "to": "B"}],
+      "manual_refs": [{"doc": "EXAMPLE manual", "page": 1}],
+      "why": "Placeholder values only; replace with a real captured session."
+    }
+  ]
+}

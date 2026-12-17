@@ -1,0 +1,23 @@
+[project]
+name = "siprotec-toolkit"
+version = "0.0.1"
+description = "Files-first toolkit for SIPROTEC 5, DIGSI 5 and SIGRA, plus training generation"
+requires-python = ">=3.11"
+dependencies = ["jsonschema>=4"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+siprotec_toolkit = ["capture/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

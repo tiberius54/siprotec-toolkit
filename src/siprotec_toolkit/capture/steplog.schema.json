@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tiberius54/siprotec-toolkit/steplog.schema.json",
+  "title": "Step log",
+  "description": "One engineering session in DIGSI 5, SIGRA or SIPROTEC Tools. Every guide, lab, slide deck and quiz is generated from this.",
+  "type": "object",
+  "required": ["schema_version", "session", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "session": {
+      "type": "object",
+      "required": ["id", "title", "tool", "driver", "origin"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "title": {"type": "string", "minLength": 1},
+        "tool": {"enum": ["DIGSI 5", "SIGRA", "SIPROTEC Tools", "IEC 61850 System Configurator"]},
+        "tool_version": {"type": "string"},
+        "device": {"type": "string", "description": "Device type, e.g. 7UT85 or 7SX85"},
+        "driver": {"enum": ["human", "ai"], "description": "Who operated the tool during capture"},
+        "origin": {
+          "enum": ["captured", "derived"],
+          "description": "captured = recorded live; derived = reconstructed by diffing a finished project against a starting template"
+        },
+        "source_project": {"type": "string", "description": "Scrubbed name of the project the session started from"},
+        "started": {"type": "string", "format": "date-time"},
+        "scrubbed": {"type": "boolean", "description": "True once customer and substation names are removed"}
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/step"}
+    }
+  },
+  "$defs": {
+    "step": {
+      "type": "object",
+      "required": ["n", "stage", "action"],
+      "additionalProperties": false,
+      "properties": {
+        "n": {"type": "integer", "minimum": 1},
+        "stage": {"type": "string", "description": "Section heading in the generated guide"},
+        "action": {"type": "string", "minLength": 1},
+        "ui_path": {"type": "string", "description": "Menu or editor path, e.g. Settings > Transformer differential > General"},
+        "screens": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "before": {"type": "string"},
+            "after": {"type": "string"}
+          }
+        },
+        "verified_changes": {
+          "type": "array",
+          "description": "From a TEA-X diff taken before and after the step. Empty means the step changed no settings.",
+          "items": {
+            "type": "object",
+            "required": ["param"],
+            "additionalProperties": false,
+            "properties": {
+              "param": {"type": "string"},
+              "from": {"type": ["string", "number", "null"]},
+              "to": {"type": ["string", "number", "null"]},
+              "unit": {"type": "string"}
+            }
+          }
+        },
+        "manual_refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["doc"],
+            "additionalProperties": false,
+            "properties": {
+              "doc": {"type": "string"},
+              "page": {"type": "integer", "minimum": 1},
+              "section": {"type": "string"},
+              "url": {"type": "string"}
+            }
+          }
+        },
+        "why": {"type": "string", "description": "Why an engineer does this step"},
+        "notes": {"type": "string"}
+      }
+    }
+  }
+}
