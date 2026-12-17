@@ -100,6 +100,7 @@ class Device:
     app_template: str = ""
     app_version: str = ""
     iec_station: str = ""
+    iec_edition: str = ""
     modules: list[Module] = field(default_factory=list)
     io: dict[str, int] = field(default_factory=dict)  # BinaryInput/BinaryOutput/Led/CurrentInput/VoltageInput counts
     access_points: list[AccessPoint] = field(default_factory=list)
@@ -184,6 +185,7 @@ def load(path: str | Path) -> Device:
                 dev.app_version = el.get("applicationLibItemVersion", "")
             elif tag == "IecStation":
                 dev.iec_station = el.get("name", "")
+                dev.iec_edition = el.get("edition", "")
             elif tag == "MeasuringPoint":
                 cur_mp = [el.get("fnRef", ""), el.get("type", ""), el.get("connectionType", ""), []]
                 mp_raw.append(cur_mp)  # type: ignore[arg-type]

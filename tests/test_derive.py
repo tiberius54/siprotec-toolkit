@@ -82,7 +82,12 @@ def test_derive_iec_steps_and_refs(tmp_path):
     log = derive.derive(teax.load(DEV), teax_model.load(DEV), scd=scl.load(FIX / "scl" / "station.scd"),
                         ied="SUB", refs=refs)
     subs = [s for s in log["steps"] if s["action"].startswith("Subscribe SUB")]
-    assert len(subs) == 2 and all("import can clear" in s["notes"] for s in subs)
+    assert len(subs) == 2 and [s["ui_path"].split(":")[0] for s in subs] == [
+        "IEC 61850 System Configurator > GOOSE", "IEC 61850 System Configurator > SMV"]
+    last = log["steps"][-1]
+    assert last["action"].startswith("Import the station") and "can clear" in last["notes"]
+    names = [s["action"] for s in log["steps"]]
+    assert names.index("Create IEC station 1 and assign RELAY1") < names.index(subs[0]["action"])
     assert ("overcurrent protection phases", "device") in asked
     assert all(s["manual_refs"] == [{"doc": "Manual", "page": 7}] for s in log["steps"])
     steplog.save(log, tmp_path / "steplog.json")

@@ -78,7 +78,7 @@ def _no_refs(query: str, doc: str) -> list[dict]:
 
 
 def _changes_list(items) -> list[dict]:
-    return [c for c in items if c.get("param")]
+    return [c for c in items if c.get("param") and (c.get("to") is not None or c.get("from") is not None)]
 
 
 _DEVICE_LEVEL = {  # setting paths outside any function group -> DIGSI editor
@@ -380,6 +380,16 @@ def derive(
         topic="add new device product code", manual="digsi",
     ))
 
+    steps.append(_Step(
+        STAGES[0], "Name the device and its IEC 61850 name",
+        f"Project tree > {dev.name} > Device information > Details",
+        [{"param": "Name", "from": None, "to": dev.name},
+         {"param": "IEC 61850 name", "from": None, "to": ied if scd is not None and ied in scd.ieds else None},
+         {"param": "IEC edition", "from": None, "to": dev.iec_edition or None}],
+        why="The IEC 61850 name becomes the IED name in the SCD file and in every GOOSE and SV reference; it must start with a letter and contain only letters, digits and underscores.",
+        topic="device information IEC 61850 name edition", manual="digsi",
+    ))
+
     # 2. hardware and Ethernet
     hw = [{"param": f"Slot {m.slot}", "from": None, "to": m.type} for m in dev.modules]
     hw += [{"param": f"Slot {m.slot} port {p}", "from": None, "to": t} for m in dev.modules for p, t in m.parts]
@@ -455,43 +465,78 @@ def derive(
             topic=f"information routing {target}", manual="digsi",
         ))
 
-    # 7. IEC 61850 / process bus
+    # 7. IEC 61850 / process bus. Order and menu paths follow the DIGSI 5 GOOSE and
+    # merging-unit procedures: create the station, assign devices, create the SCD,
+    # engineer GOOSE/SMV in the System Configurator, then import back into DIGSI.
+    cfg = "IEC 61850 System Configurator"
     if dev.iec_station:
         steps.append(_Step(
-            STAGES[6], f"Add {dev.name} to the IEC 61850 station",
-            "Project tree > IEC 61850 stations > Add new station (or open the existing station)", [{"param": "IEC 61850 station", "from": None, "to": dev.iec_station}],
-            why="Only devices in an IEC 61850 station can exchange GOOSE and sampled values engineered in the System Configurator.",
+            STAGES[6], f"Create {dev.iec_station} and assign {dev.name}",
+            (f"Project tree > IEC 61850 stations > Add new station; select {dev.iec_station}, move {dev.name} from "
+             "Available devices to Assigned devices (>>), then Properties > Details > "
+             "Create new IEC 61850 station description (SCD)"),
+            [{"param": "IEC 61850 station", "from": None, "to": dev.iec_station},
+             {"param": "IEC edition", "from": None, "to": dev.iec_edition or None},
+             {"param": "Assigned device", "from": None, "to": dev.name}],
+            why="Only devices assigned to an IEC 61850 station can exchange GOOSE and sampled values; the SCD file is what the System Configurator edits.",
+            notes="Saving the SCD opens the IEC 61850 System Configurator with the assigned devices.",
             topic="IEC 61850 station add device", manual="digsi",
         ))
     if scd is not None:
-        for cb in scd.control_blocks:
-            if cb.ied != ied:
-                continue
+        published = [cb for cb in scd.control_blocks if cb.ied == ied]
+        for cb in published:
             a = cb.address
+            tab = "GOOSE" if cb.kind == "GOOSE" else "SMV"
+            how = (f"{cfg} > GOOSE: drag each data object from Source catalog ({cb.ied} > logical node) into "
+                   "GOOSE messages; this creates the GOOSE application and its dataset. Addresses: Network tab"
+                   if tab == "GOOSE" else
+                   f"{cfg} > SMV: check the stream the merging unit publishes (defined in DIGSI under "
+                   "Protocols > 9-2 Merg.unit and Settings > Merging unit). Addresses: Network tab")
             steps.append(_Step(
-                STAGES[6], f"Publish {cb.kind} control block {cb.name} with dataset {cb.dataset}",
-                "IEC 61850 System Configurator > Network / Applications", [
+                STAGES[6], f"Publish {cb.kind} control block {cb.name} with dataset {cb.dataset}", how, [
                     {"param": "Control block", "from": None, "to": cb.ref},
                     {"param": "Dataset", "from": None, "to": f"{cb.dataset} ({len(cb.fcdas)} items)"},
+                    *({"param": "Dataset item", "from": None, "to": f.ref} for f in cb.fcdas[:12]),
                     {"param": "MAC address", "from": None, "to": a.get("MAC-Address")},
                     {"param": "APPID", "from": None, "to": a.get("APPID")},
                     {"param": "VLAN ID", "from": None, "to": a.get("VLAN-ID")},
                 ],
                 why="Each publisher needs a unique multicast MAC and APPID so subscribers can filter its frames.",
-                topic=f"{'GOOSE' if cb.kind == 'GOOSE' else 'sampled values'} control block dataset", manual="digsi",
+                notes=(f"Dataset has {len(cb.fcdas)} items; the first 12 are listed." if len(cb.fcdas) > 12 else ""),
+                topic=f"{'GOOSE' if tab == 'GOOSE' else 'sampled values'} control block dataset", manual="digsi",
             ))
-        for (sub, src), n in sorted(scl_checks.subscriptions(scd).items()):
-            if sub != ied:
-                continue
+        subs = [(src, n) for (sub, src), n in sorted(scl_checks.subscriptions(scd).items()) if sub == ied]
+        for src, n in subs:
             xs = [x for x in scd.extrefs if x.subscriber == ied and x.bound
                   and f"{x.src_ied}{x.src_ld}/LLN0.{x.src_cb}" == src]
+            pub = scd.cb(xs[0].src_ied, xs[0].src_ld, xs[0].src_cb) if xs else None
+            tab = "SMV" if pub is not None and pub.kind == "SMV" else "GOOSE"
             steps.append(_Step(
                 STAGES[6], f"Subscribe {ied} to {src} ({n} input(s))",
-                "IEC 61850 System Configurator > Applications > Interconnections",
-                [{"param": x.desc or x.int_addr or "input", "from": None, "to": x.fcda.ref if x.fcda else src} for x in xs],
+                (f"{cfg} > {tab}: expand the publisher's dataset in the upper table and drag each input from "
+                 f"Destination catalog ({ied} > logical node) onto that row's Destination column"),
+                [{"param": f"{x.ld}: {x.desc or x.int_addr or 'input'}", "from": None,
+                  "to": x.fcda.ref if x.fcda else src} for x in xs],
                 why="Without the subscription the receiving device never reads the published values.",
-                notes="After a TEA-X import, check the communication-supervision references again: an import can clear them.",
+                notes=("The receiving inputs must exist first: a function's own inputs (for example the circuit "
+                       "breaker's position input) or external signals added to a user-defined function group "
+                       "(Information routing > right-click > Add new signal > External)." if tab == "GOOSE" else
+                       "The SV inputs come from the process-bus measuring points created earlier."),
                 topic="subscribe GOOSE sampled values interconnection", manual="digsi",
+            ))
+        if dev.iec_station and (published or subs):
+            steps.append(_Step(
+                STAGES[6], "Import the station back into DIGSI and check the result",
+                (f"Save and close the {cfg}; then Project tree > IEC 61850 stations > {dev.iec_station} > "
+                 "Import changes from IEC 61850 System Configurator"),
+                [{"param": "SCD imported", "from": None,
+                  "to": f"{scd.header_id} version {scd.header_version} revision {scd.header_revision}".strip()},
+                 {"param": "Import overview", "from": None,
+                  "to": "all checks green, including unconnected GOOSE inputs and unused supervision (LGOS/LSVS)"}],
+                why="DIGSI only uses the GOOSE and SV engineering after the station is imported back into the project.",
+                notes=("Then open Settings > Com. supervision and confirm each GOOSE/SV supervision references its "
+                       "subscription: an import of a device TEA-X can clear these references."),
+                topic="import changes IEC 61850 System Configurator", manual="digsi",
             ))
 
     # assemble
