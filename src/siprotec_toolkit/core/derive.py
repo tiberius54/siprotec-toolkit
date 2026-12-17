@@ -286,7 +286,8 @@ def _comm_notes(ap) -> str:
     return " ".join(notes)
 
 
-_VISIBILITY = {"HideAll": "Hide all", "ShowAll": "Show all", "ShowAllCustomized": "Show all customized"}
+_VISIBILITY = {"HideAll": "Hide all {x}", "ShowAll": "Show all {x}", "ShowAllCustomized": "Show all {x}",
+               "": "Hide all {x} (customized)"}
 
 
 def _iec_visibility_steps(dev: Device, base: Device | None) -> list[_Step]:
@@ -297,15 +298,16 @@ def _iec_visibility_steps(dev: Device, base: Device | None) -> list[_Step]:
         return []
     want = {"SIPROTEC extensions": st.get("hideSiprotecExtensionsV2", ""), "settings": st.get("hideSettingsV2", "")}
     before = (base.iec_structure if base is not None else {}) or {}
-    had = {"SIPROTEC extensions": before.get("hideSiprotecExtensionsV2", "HideAll"),
-           "settings": before.get("hideSettingsV2", "HideAll")}
-    ch = [{"param": f"Visibility of {k} in IEC 61850 structure", "from": _VISIBILITY.get(had[k], had[k]),
-           "to": _VISIBILITY.get(v, v)} for k, v in want.items() if v and v != had[k]]
+    had = {"SIPROTEC extensions": before.get("hideSiprotecExtensionsV2", ""),
+           "settings": before.get("hideSettingsV2", "")}
+    show = lambda v, k: _VISIBILITY.get(v, v).format(x=k)
+    ch = [{"param": f"Visibility of {k} in IEC 61850 structure", "from": show(had[k], k),
+           "to": show(v, k)} for k, v in want.items() if v and v != had[k]]
     if not ch:
         return []
     return [_Step(
         "Settings", "Show the SIPROTEC extensions in the IEC 61850 structure",
-        f"Project tree > {dev.name} > Settings > Device settings (IEC 61850 section)", ch,
+        f"Project tree > {dev.name} > Settings > Device settings (the two rows at the top)", ch,
         why="With extensions hidden, data objects such as XCBR1.TripOpnCmd, ClsCmd, RxPos1, TCircM and TCoilM do "
             "not exist in the SCD, so the GOOSE datasets and subscriptions that use them cannot be built.",
         notes="Set this before creating the SCD in the IEC 61850 steps.",
@@ -337,6 +339,7 @@ _SETTING_DISPLAY = {  # TEA-X enum value -> what DIGSI shows
     "direct-with-enhanced-security": "direct w. enh. security",
     "read/write": "read and write access",
 }
+_IO_NAMES = {"BinaryOutput": "binary outputs", "LED": "LEDs"}
 _LOG_COLUMN = {"EventLog": "O (operational/event log)", "FaultLog": "F (fault log)"}
 
 
@@ -485,14 +488,14 @@ def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None,
             notes.append("Switched off here, other settings left at default: " + ", ".join(off_blocks) + ".")
         if any(c["param"].endswith("Time protocol 1") and c["to"] == "IEEE 1588" for c in changes):
             notes.append("After Time protocol 1 = IEEE 1588, DIGSI adds the port, channel and time-zone rows and "
-                         "fills them itself; check them against the list.")
+                         "fills them itself; close and reopen the editor to see them, then check them against the list.")
         if fn_type.get(tuple(page.split(" > ")[:2])) == "FNType_PBMergingUnit":
             notes.append("This is one table row per stream; the same row is also editable in Merging-unit routing. "
                          "The VlanID column there is the stream's VLAN; the SCD's VLAN-ID for the SMV is set in the "
                          "System Configurator's Network tab.")
         if any(c["param"] == "Rated frequency" for c in changes):
-            notes.append("Rated frequency is greyed on this page; set it before routing the CTs, which take it over. "
-                         "(Where DIGSI V11 lets you change it is being confirmed in the replay.)")
+            notes.append("Rated frequency is in the General > Device section (drop-down 50 Hz / 60 Hz); set it "
+                         "before routing the CTs, which take it over.")
         if any(c["param"] == "Station name" for c in changes):
             notes.append("Set the Station name drop-down to User-defined first, then type the name.")
         if ranges:
@@ -642,15 +645,19 @@ def _user_block_steps(dev: Device, base: Device | None) -> list[_Step]:
         where = f"the {u.group} group" if u.group else "the device level"
         out.append(_Step(
             STAGES[2], f"Add the user-defined function block {u.name} to {where}",
-            f"Project tree > {dev.name} > Information routing: right-click {u.group or dev.name} > Add new "
-            "FG/FN/FB > User-defined function block; signals from Libraries > Global DIGSI 5 Library > "
-            "User-defined signals",
+            (f"Drag Libraries > Global DIGSI 5 Library > Types > User-defined functions > User-defined function "
+             f"block onto Project tree > {dev.name} > Settings" + (f" > {u.group}" if u.group else "") +
+             " (dropping on the single-line block does nothing), rename it; drag each signal from Types > "
+             "User-defined functions > User-defined signals onto the block"),
             ch,
             why="User-defined blocks carry signals the template has no function for, e.g. a breaker position "
                 "published by a merging unit, or function-key commands.",
-            notes=("Rename each signal and its data object as listed. External signals are inputs written by a "
-                   "GOOSE subscription, not by a binary input." if any("external" in x.kind for x in sigs) else
-                   "Rename each signal and its data object as listed."),
+            notes=("Rename each signal (Properties > Name) and set its data object in Properties > IEC 61850 name. "
+                   + (f"Set the LN class {u.ln_class} in {dev.name} > IEC 61850 structure > the group's LD > USER1 > "
+                      "Properties > Class. " if u.ln_class and u.ln_class != "USER" else "")
+                   + ("External signals are inputs written by a GOOSE subscription, not by a binary input. "
+                      if any("external" in x.kind for x in sigs) else "")
+                   + "Add new FG/FN/FB in the Information routing matrix is greyed out; use the drag instead."),
             topic="user-defined function block signals", manual="digsi",
         ))
     return out
@@ -904,14 +911,19 @@ def derive(
             by_target[r.target].append(r)
     for target, rs in by_target.items():
         steps.append(_Step(
-            STAGES[5], (f"Check the routing to the {target}" if baseline_dev is not None else
+            STAGES[5], (f"Route signals to the {_IO_NAMES[target]}" if target in _IO_NAMES else
+                        f"Check the routing to the {target}" if baseline_dev is not None else
                         f"Route signals to the {target}"),
-            (f"Project tree > {dev.name} > Information routing, column Destination > Logs > "
+            (f"Project tree > {dev.name} > Information routing, column Destination > {_IO_NAMES[target]}: "
+             "right-click the cell of the listed output > the letter in brackets (U = unlatched, L = latched, "
+             "NT = unlatched with fault-display reset)" if target in _IO_NAMES else
+             f"Project tree > {dev.name} > Information routing, column Destination > Logs > "
              f"{_LOG_COLUMN.get(target, target)} (collapse the Source, Binary output and LED groups to bring "
              "Logs into view)"),
             [{"param": f"{_route_label(r.path)} > {r.signal}", "from": None, "to": "X"} for r in rs],
             why="Routing decides which indications are logged, so commissioning and fault analysis have what they need.",
-            notes=("DIGSI routes these itself when the measuring point, function or protocol is added; check that "
+            notes=("" if target in _IO_NAMES else
+                   "DIGSI routes these itself when the measuring point, function or protocol is added; check that "
                    "column O of the log has an X for each, and route by hand only what is missing.")
             if baseline_dev else "",
             topic=f"information routing {target}", manual="digsi",

@@ -70,6 +70,12 @@ class Bay:
     groups: list[str] = field(default_factory=list)  # function groups inside the bay
 
 
+_SIGNAL_LIB = {  # data-object type -> item in Types > User-defined functions > User-defined signals
+    "DPS": "Double-point indication (DPS)",
+    "SPS": "Single-point indication, stored (SPS)",
+}
+
+
 @dataclass
 class UserSignal:
     name: str
@@ -82,8 +88,8 @@ class UserSignal:
         """Short signal type as DIGSI's user-defined signal library names it."""
         t = self.do_type.replace("SIPROTEC5_DOType_", "")
         if t.startswith("ComProxy_"):
-            return "external " + t.split("_")[1] + " (from GOOSE)"
-        return t.split("_")[0]
+            return "External Signals > " + {"SPS": "Single-point indication (SPS)"}.get(t.split("_")[1], t.split("_")[1]) + " (from GOOSE)"
+        return _SIGNAL_LIB.get(t.split("_")[0], t.split("_")[0])
 
 
 @dataclass
@@ -306,6 +312,11 @@ def load(path: str | Path) -> Device:
                 signal_stack.append(el.get("displayName", ""))
             elif tag == "SignalDestination" and signal_stack and el.get("value") == "X":
                 dev.routings.append(Routing(" > ".join(n for n in stack if n), signal_stack[-1], el.get("ioType", "")))
+            elif tag == "SignalDestination" and signal_stack and el.get("ioType") in ("BinaryOutput", "LED") \
+                    and el.get("value"):
+                dev.routings.append(Routing(" > ".join(n for n in stack if n),
+                                            f"{signal_stack[-1]} -> {el.get('internalName', '')} ({el.get('value')})",
+                                            el.get("ioType", "")))
             continue
 
         if tag == "FunctionBlock" and cur_ub is not None and len(depth_tags) == ub_depth:

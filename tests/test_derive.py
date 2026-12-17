@@ -139,13 +139,14 @@ def test_bay_user_block_and_cleanup_steps():
     ub = d.user_blocks[0]
     assert (ub.group, ub.name, ub.ln_class) == ("Breaker MU", "XCBR1", "XCBR")
     assert [(x.internal, x.kind, x.sources) for x in ub.signals[1:]] == [
-        ("Pos", "DPS", ["BinaryInput 1.1 (H)"]), ("ClsCmd", "external SPS (from GOOSE)", [])]
+        ("Pos", "Double-point indication (DPS)", ["BinaryInput 1.1 (H)"]),
+        ("ClsCmd", "External Signals > Single-point indication (SPS) (from GOOSE)", [])]
     assert any(st.path == "Bay F1 > General" for st in teax.load(DEV).settings)
     log = derive.derive(teax.load(DEV), d, baseline=teax.load(BLANK), baseline_dev=teax_model.load(BLANK))
     steps = _by_action(log)
     bay = steps["Create the bay Bay F1 and move its function groups into it"]
     assert {"param": "Function group in bay", "from": None, "to": "FEEDER PROT"} in bay["verified_changes"]
     blk = steps["Add the user-defined function block XCBR1 to the Breaker MU group"]["verified_changes"]
-    assert blk[1] == {"param": "Signal Position", "from": None, "to": "DPS, data object Pos, source BinaryInput 1.1 (H)"}
+    assert blk[1] == {"param": "Signal Position", "from": None, "to": "Double-point indication (DPS), data object Pos, source BinaryInput 1.1 (H)"}
     assert "Clean up the charts and display pages after deleting the switches" in steps
     assert steps["Set Bay F1"]["verified_changes"][0]["param"] == "General: Bay-related sw.auth."
