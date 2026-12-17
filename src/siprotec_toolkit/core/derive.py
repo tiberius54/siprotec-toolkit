@@ -218,8 +218,7 @@ def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None,
             notes.append("Allowed ranges: " + "; ".join(ranges[:6]) + more + ".")
         steps.append(_Step(
             "Settings", f"Set {page}",
-            (f"Project tree > {dev.name} > Safety and security > Network access security" if top == "Security" and fg_type.get(top) == "FGType_Security" and page == top
-             else f"Project tree > {dev.name} > Settings > {page}"), changes,
+            _settings_ui(dev, page, top, fg_type, fn_type), changes,
             why=_why_settings(fg_type.get(top, "device" if top in _DEVICE_LEVEL.values() else ""), func),
             notes=" ".join(notes),
             topic=manual_topic(fn_type.get(tuple(page.split(" > ")[:2]), "") or fg_type.get(top, "") or top),
@@ -259,6 +258,18 @@ def manual_topic(lib_type_or_name: str) -> str:
         if frag.lower() in lib_type_or_name.lower():
             return words
     return lib_type_or_name
+
+
+def _settings_ui(dev: Device, page: str, top: str, fg_type: dict, fn_type: dict) -> str:
+    fn = fn_type.get(tuple(page.split(" > ")[:2]), "")
+    if fg_type.get(top) == "FGType_Security" and page == top:
+        return f"Project tree > {dev.name} > Safety and security > Network access security"
+    if fn == "FNType_PBMergingUnit":
+        return "Project tree > IEC 61850 stations > 9-2 Merging unit stream settings"
+    if fg_type.get(top) in ("FGType_StandardUI", "FGType_Breaker_3pol", "FGType_UserDef"):
+        return (f"Project tree > {dev.name} > Settings > {page} "
+                "(DIGSI lists the group under its bay when one is assigned, e.g. Settings > Bay ... > group)")
+    return f"Project tree > {dev.name} > Settings > {page}"
 
 
 def _why_settings(fg_type: str, func: str) -> str:
@@ -487,11 +498,12 @@ def derive(
         for cb in published:
             a = cb.address
             tab = "GOOSE" if cb.kind == "GOOSE" else "SMV"
-            how = (f"{cfg} > GOOSE: drag each data object from Source catalog ({cb.ied} > logical node) into "
-                   "GOOSE messages; this creates the GOOSE application and its dataset. Addresses: Network tab"
+            how = (f"{cfg} > GOOSE: drag the first data object from Source catalog ({cb.ied} > logical node) onto the "
+                   "station row (this creates the GOOSE application and dataset), then drag the rest onto the "
+                   "DataSet row. Addresses: Network tab"
                    if tab == "GOOSE" else
                    f"{cfg} > SMV: check the stream the merging unit publishes (defined in DIGSI under "
-                   "Protocols > 9-2 Merg.unit and Settings > Merging unit). Addresses: Network tab")
+                   "Protocols > 9-2 Merg.unit and IEC 61850 stations > 9-2 Merging unit stream settings). Addresses: Network tab")
             steps.append(_Step(
                 STAGES[6], f"Publish {cb.kind} control block {cb.name} with dataset {cb.dataset}", how, [
                     {"param": "Control block", "from": None, "to": cb.ref},
@@ -514,7 +526,8 @@ def derive(
             steps.append(_Step(
                 STAGES[6], f"Subscribe {ied} to {src} ({n} input(s))",
                 (f"{cfg} > {tab}: expand the publisher's dataset in the upper table and drag each input from "
-                 f"Destination catalog ({ied} > logical node) onto that row's Destination column"),
+                 f"Destination catalog ({ied} > logical node) onto that row's Destination column"
+                 + (". Drag the data object (for example AmpSv), not the TCTR node" if tab == "SMV" else "")),
                 [{"param": f"{x.ld}: {x.desc or x.int_addr or 'input'}", "from": None,
                   "to": x.fcda.ref if x.fcda else src} for x in xs],
                 why="Without the subscription the receiving device never reads the published values.",
@@ -527,14 +540,16 @@ def derive(
         if dev.iec_station and (published or subs):
             steps.append(_Step(
                 STAGES[6], "Import the station back into DIGSI and check the result",
-                (f"Save and close the {cfg}; then Project tree > IEC 61850 stations > {dev.iec_station} > "
-                 "Import changes from IEC 61850 System Configurator"),
+                (f"Save (Ctrl+S) and close the {cfg}; then open Project tree > IEC 61850 stations > {dev.iec_station} "
+                 "and click Import changes from IEC 61850 System Configurator in the editor toolbar"),
                 [{"param": "SCD imported", "from": None,
                   "to": f"{scd.header_id} version {scd.header_version} revision {scd.header_revision}".strip()},
                  {"param": "Import overview", "from": None,
                   "to": "all checks green, including unconnected GOOSE inputs and unused supervision (LGOS/LSVS)"}],
                 why="DIGSI only uses the GOOSE and SV engineering after the station is imported back into the project.",
-                notes=("Then open Settings > Com. supervision and confirm each GOOSE/SV supervision references its "
+                notes=("If DIGSI offers a Secondary-value update for a process-bus client, it would change that "
+                       "device's CT secondary values to the merging unit's ratio; leave it unticked unless that is intended. "
+                       "Then open Settings > Com. supervision and confirm each GOOSE/SV supervision references its "
                        "subscription: an import of a device TEA-X can clear these references."),
                 topic="import changes IEC 61850 System Configurator", manual="digsi",
             ))
