@@ -19,7 +19,7 @@ def test_device_model():
     assert d.modules[1].parts == [("F", "COM-ETH-BD-2FO")]
     assert d.io == {"BinaryInput": 1, "Led": 1}
     ap = d.access_points[0]
-    assert (ap.module, ap.ip, ap.protocols) == ("F:ETH-BD-2FO", "10.0.0.5", ["DIGSI 5", "Process bus client"])
+    assert (ap.module, ap.ip, ap.protocols) == ("F:ETH-BD-2FO", "10.0.0.5", ["DIGSI 5", "9-2 Client"])
     fg = {g.name: g for g in d.function_groups}
     assert fg["FEEDER PROT"].renamed and fg["Power system"].functions[0].renamed
     mp = d.measuring_points[0]

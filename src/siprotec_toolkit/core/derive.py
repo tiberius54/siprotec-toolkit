@@ -73,6 +73,16 @@ class _Step:
     manual: str = ""  # preferred document: "device" or "digsi"
 
 
+def _port_notes(ap) -> str:
+    notes = []
+    if ap.module.startswith("J:"):
+        notes.append("Port J is the local service port; the same address on every device is only fine while "
+                     "J is never connected to a shared network.")
+    if any(p.startswith("9-2") for p in ap.protocols) and "IEC 61850-8-1" in ap.protocols:
+        notes.append("DIGSI ticks IEC 61850-8-1 automatically (greyed) when a 9-2 protocol is selected.")
+    return " ".join(notes)
+
+
 def _no_refs(query: str, doc: str) -> list[dict]:
     return []
 
@@ -418,6 +428,7 @@ def derive(
             STAGES[1], f"Set the Ethernet interface {ap.module}",
             f"Project tree > {dev.name} > Protocols > {ap.module} (IP interface and protocol settings)", ch,
             why="Each Ethernet port needs its own subnet; protocols are switched on per port.",
+            notes=_port_notes(ap),
             topic="Ethernet module IP address protocols", manual="digsi",
         ))
 

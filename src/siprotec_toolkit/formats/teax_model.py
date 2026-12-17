@@ -121,11 +121,24 @@ _PROTOCOL_NAMES: dict[str, str | None] = {
     "WebUIProtocol": "Web UI",
     "PRPProtocol": "PRP",
     "LineModeProtocol": "Line mode",
-    "PbClientSettings": "Process bus client",
+    "PbClientSettings": "9-2 Client",
     "IEC61850Protocol": "IEC 61850",
-    "MergingUnitSettings": "Merging unit (IEC 61869-9)",
-    "AccessPointSettings": None,
+    "MergingUnitSettings": "9-2 Merg.unit",
+    "AccessPointSettings": None,  # resolved by namespace in _protocol_label
 }
+
+
+def _protocol_label(el: ET.Element) -> str | None:
+    """DIGSI's name for a protocol element. AccessPointSettings exists in several namespaces."""
+    tag = _tag(el)
+    if tag == "AccessPointSettings":
+        ns = el.tag[1:].split("}")[0].lower() if el.tag.startswith("{") else ""
+        if "1588" in ns:
+            return "IEEE 1588"
+        if "61850" in ns:
+            return "IEC 61850-8-1"
+        return None
+    return _PROTOCOL_NAMES.get(tag, tag)
 
 
 def load(path: str | Path) -> Device:
@@ -177,7 +190,7 @@ def load(path: str | Path) -> Device:
                 cur_ap[0].ip = el.get("address", "")
                 cur_ap[0].mask = el.get("subnetMask", "")
             elif parent == "Protocol" and el.get("id"):
-                label = _PROTOCOL_NAMES.get(tag, tag)
+                label = _protocol_label(el)
                 if label:
                     protocols[el.get("id", "")] = label
             elif tag == "FunctionalApplication":
