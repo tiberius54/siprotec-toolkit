@@ -84,9 +84,21 @@ class Scl:
     header_version: str = ""
     header_revision: str = ""
     tool: str = ""
+    scl_version: str = ""
+    scl_revision: str = ""
+    scl_release: str = ""
     ieds: dict[str, Ied] = field(default_factory=dict)
     control_blocks: list[ControlBlock] = field(default_factory=list)
     extrefs: list[ExtRef] = field(default_factory=list)
+
+    @property
+    def edition(self) -> str:
+        """IEC 61850 edition as DIGSI names it, from the SCL schema version."""
+        if self.scl_version == "2007":
+            return "IEC 61850 Edition 2" if self.scl_revision in ("", "A") else "IEC 61850 Edition 2.1"
+        if self.scl_version:
+            return "IEC 61850 Edition 1"
+        return ""
 
     def cb(self, ied: str, ld: str, name: str) -> ControlBlock | None:
         for c in self.control_blocks:
@@ -98,7 +110,8 @@ class Scl:
 def load(path: str | Path) -> Scl:
     path = Path(path)
     root = ET.parse(path).getroot()
-    doc = Scl(path=path)
+    doc = Scl(path=path, scl_version=root.get("version", ""), scl_revision=root.get("revision", ""),
+              scl_release=root.get("release", ""))
 
     for el in root:
         if _tag(el) == "Header":

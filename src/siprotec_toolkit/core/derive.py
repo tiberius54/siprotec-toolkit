@@ -397,7 +397,7 @@ def derive(
         f"Project tree > {dev.name} > Device information > Details",
         [{"param": "Name", "from": None, "to": dev.name},
          {"param": "IEC 61850 name", "from": None, "to": ied if scd is not None and ied in scd.ieds else None},
-         {"param": "IEC edition", "from": None, "to": dev.iec_edition or None}],
+         {"param": "IEC edition", "from": None, "to": (scd.edition if scd is not None else None)}],
         why="The IEC 61850 name becomes the IED name in the SCD file and in every GOOSE and SV reference; it must start with a letter and contain only letters, digits and underscores.",
         topic="device information IEC 61850 name edition", manual="digsi",
     ))
@@ -407,7 +407,7 @@ def derive(
     hw += [{"param": f"Slot {m.slot} port {p}", "from": None, "to": t} for m in dev.modules for p, t in m.parts]
     steps.append(_Step(
         STAGES[1], "Check the hardware modules and plug-in communication modules",
-        f"Project tree > {dev.name} > Hardware (Device view)", hw,
+        f"Project tree > {dev.name} > Protocols (module overview); the device view under Hardware shows the same slots", hw,
         why="The hardware view must match the device on the bench, or the configuration cannot be loaded.",
         topic="hardware and protocols plug-in module", manual="digsi",
     ))
@@ -416,8 +416,7 @@ def derive(
         ch += [{"param": f"Protocol: {p}", "from": None, "to": "on"} for p in ap.protocols]
         steps.append(_Step(
             STAGES[1], f"Set the Ethernet interface {ap.module}",
-            (f"Project tree > {dev.name} > Hardware > Device view: select port J > Properties > IP interface settings"
-             if ap.module.startswith("J:") else f"Project tree > {dev.name} > Protocols > {ap.module} (IP interfaces, Protocols)"), ch,
+            f"Project tree > {dev.name} > Protocols > {ap.module} (IP interface and protocol settings)", ch,
             why="Each Ethernet port needs its own subnet; protocols are switched on per port.",
             topic="Ethernet module IP address protocols", manual="digsi",
         ))
@@ -488,7 +487,7 @@ def derive(
              "Available devices to Assigned devices (>>), then Properties > Details > "
              "Create new IEC 61850 station description (SCD)"),
             [{"param": "IEC 61850 station", "from": None, "to": dev.iec_station},
-             {"param": "IEC edition", "from": None, "to": dev.iec_edition or None},
+             {"param": "IEC edition", "from": None, "to": (scd.edition if scd is not None else None)},
              {"param": "Assigned device", "from": None, "to": dev.name}],
             why="Only devices assigned to an IEC 61850 station can exchange GOOSE and sampled values; the SCD file is what the System Configurator edits.",
             notes="Saving the SCD opens the IEC 61850 System Configurator with the assigned devices.",

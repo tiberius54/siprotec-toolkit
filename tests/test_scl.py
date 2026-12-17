@@ -25,3 +25,15 @@ def test_checks():
     assert ("unbound_extref", "SUB/CB1 placeholder") in rules
     assert any(r == "duplicate_mac-address" for r, _ in rules)
     assert not any(w == "SUB/CB1 good" for _, w in rules)
+
+
+def test_edition_from_schema_version(tmp_path):
+    from siprotec_toolkit.formats import scl as s
+
+    for attrs, ed in [('version="2007" revision="C" release="5"', "IEC 61850 Edition 2.1"),
+                      ('version="2007" revision="B" release="4"', "IEC 61850 Edition 2.1"),
+                      ('version="2007" revision="A"', "IEC 61850 Edition 2"),
+                      ('', "")]:
+        f = tmp_path / "x.scd"
+        f.write_text(f'<SCL xmlns="http://www.iec.ch/61850/2003/SCL" {attrs}/>')
+        assert s.load(f).edition == ed
