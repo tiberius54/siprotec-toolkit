@@ -24,14 +24,49 @@ Every session (captured live, or derived by diffing a finished project against a
 template) is stored as a step log: see `src/siprotec_toolkit/capture/steplog.schema.json`.
 Each step's settings change is proven by a TEA-X diff, not by the AI's account of it.
 
-## Setup
+## Setup (Windows)
 
 ```
+git clone https://github.com/tiberius54/siprotec-toolkit
+cd siprotec-toolkit
 python -m venv .venv
-.venv\Scripts\activate        # Windows
-pip install -e .[dev]
+.venv\Scripts\activate
+pip install -e .[all,dev]
 pytest
 ```
+
+## Use
+
+```
+siprotec record data\comtrade\123_*.CFG        # health, phasors, events
+siprotec diff before.teax after.teax             # settings changes
+siprotec find PR01.teax "Definite-T 2"            # look up settings and ids
+siprotec scl "IEC station 1.scd"                  # GOOSE/SV, subscriptions, checks
+```
+
+### Record a DIGSI session for a training guide
+
+```
+siprotec-record --id sv-subscription --title "Subscribe a 7SX85 to 6MU85 sampled values" ^
+    --device 7SX85 --watch C:\exports\PR01.teax --root sessions
+```
+
+Ctrl+Alt+S captures a step (screenshot, then a short note), Ctrl+Alt+Z undoes
+the last step, Ctrl+Alt+Q finishes and writes `guide.md` and `guide.html`
+(images embedded, print to PDF from the browser). Re-export the TEA-X to the
+watched path whenever a step changes settings: the next step records the
+verified setting changes.
+
+### MCP server (Claude Desktop, Claude Code, Codex, Astra)
+
+```
+siprotec-mcp      # stdio server
+```
+
+Claude Code: `claude mcp add siprotec -- C:\path\to\siprotec-toolkit\.venv\Scripts\siprotec-mcp.exe`
+
+Tools: analyze_record, diff_teax, find_settings, edit_teax_copy (writes a new
+file only), check_scl, start_session, capture_step, build_guide.
 
 ## Data
 
