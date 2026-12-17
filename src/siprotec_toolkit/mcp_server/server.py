@@ -115,6 +115,20 @@ def build_guide(session_folder: str) -> str:
 
 
 @server.tool()
+def check_supervision(before_path: str, after_path: str) -> list[dict]:
+    """Compare two exports (both .scd or both .teax) and report GOOSE/SV supervision references that were
+    cleared or changed, subscriptions or control blocks that changed, and subscriptions nothing supervises.
+    Run it after every import into a project copy."""
+    from siprotec_toolkit.core import supervision as sv
+
+    if before_path.lower().endswith(".teax"):
+        found = sv.teax_cleared(teax.load(before_path), teax.load(after_path))
+    else:
+        found = sv.scd_diff(before_path, after_path)
+    return [asdict(f) for f in found]
+
+
+@server.tool()
 def derive_guide(
     teax_path: str,
     out_folder: str,

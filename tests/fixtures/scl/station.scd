@@ -8,7 +8,7 @@
     </ConnectedAP>
   </SubNetwork></Communication>
   <IED name="PUB" type="6MU85" manufacturer="SIEMENS" configVersion="V10">
-    <AccessPoint name="F"><Server><LDevice inst="LD1"><LN0 lnClass="LLN0" inst="">
+    <AccessPoint name="F"><Server><LDevice inst="LD1"><LN0 lnClass="LLN0" inst="" uuid="u-pub-ld1">
       <DataSet name="DS1"><FCDA ldInst="LD1" lnClass="XCBR" lnInst="1" doName="Pos" daName="stVal" fc="ST"/></DataSet>
       <GSEControl name="GCB1" datSet="DS1" confRev="1" appID="PUB/LD1/GCB1"><IEDName>SUB</IEDName></GSEControl>
     </LN0></LDevice>
@@ -23,6 +23,10 @@
       <ExtRef desc="wrong data" intAddr="b" iedName="PUB" ldInst="LD1" lnClass="XCBR" lnInst="1" doName="Pos" daName="q" serviceType="GOOSE" srcLDInst="LD1" srcLNClass="LLN0" srcCBName="GCB1"/>
       <ExtRef desc="sv" intAddr="c" iedName="PUB" ldInst="MU" prefix="I01A" lnClass="TCTR" lnInst="1" doName="AmpSv" daName="instMag.i" serviceType="SMV" srcLDInst="MU" srcLNClass="LLN0" srcCBName="SV1"/>
       <ExtRef desc="placeholder" intAddr="d" pServT="GOOSE"/>
-    </Inputs></LN0></LDevice></Server></AccessPoint>
+    </Inputs></LN0></LDevice>
+    <LDevice inst="ComSup"><LN0 lnClass="LLN0" inst=""/>
+      <LN prefix="" lnClass="LGOS" inst="1"><DOI name="GoCBRef"><DAI name="setSrcRef"><Val>#UIDu-pub-ld1.GCB1</Val></DAI></DOI></LN>
+      <LN prefix="" lnClass="LSVS" inst="1"><DOI name="SvCBRef"><DAI name="setSrcRef"><Val /></DAI></DOI></LN>
+    </LDevice></Server></AccessPoint>
   </IED>
 </SCL>

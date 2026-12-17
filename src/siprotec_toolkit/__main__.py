@@ -6,6 +6,8 @@
   scl <file.scd>              IEDs, GOOSE/SV control blocks, subscriptions, station checks
   derive <file.teax> <out-dir> [--baseline blank.teax] [--scd station.scd] [--manuals manuals.db]
                               configuration steps and a guide from a finished project
+  station-diff <before.scd> <after.scd>      control blocks, subscriptions and supervision that changed
+  supervision <before.teax> <after.teax>     GOOSE/SV supervision references an import cleared
   manuals index <folder> [--db manuals.db]    index the manual PDFs page by page
   manuals search <words> [--db manuals.db]    pages that mention all the words
 """
@@ -131,8 +133,35 @@ def cmd_manuals(argv: list[str]) -> None:
             print(f"  {h.doc}, p. {h.page}  {h.section}\n      {h.snippet}")
 
 
+def cmd_station_diff(a: str, b: str) -> int:
+    from siprotec_toolkit.core import supervision as sv
+
+    found = sv.scd_diff(a, b)
+    print(f"{len(found)} finding(s)")
+    for f in found:
+        print(f"  [{f.severity}] {f.rule}: {f.where}: {f.detail}")
+    return 1 if any(f.severity == "error" for f in found) else 0
+
+
+def cmd_supervision(a: str, b: str) -> int:
+    from siprotec_toolkit.core import supervision as sv
+
+    before, after = teax.load(a), teax.load(b)
+    for r in sv.teax_refs(after):
+        print(f"  {r.kind:5s} {r.ref or '(empty)':45s} {r.instance}")
+    found = sv.teax_cleared(before, after)
+    print(f"{len(found)} finding(s)")
+    for f in found:
+        print(f"  [{f.severity}] {f.rule}: {f.where}: {f.detail}")
+    return 1 if found else 0
+
+
 def main(argv: list[str]) -> int:
     argv = list(argv)
+    if len(argv) == 3 and argv[0] == "station-diff":
+        return cmd_station_diff(argv[1], argv[2])
+    if len(argv) == 3 and argv[0] == "supervision":
+        return cmd_supervision(argv[1], argv[2])
     if argv[:1] == ["derive"] and len(argv) >= 3:
         cmd_derive(argv[1:])
         return 0
