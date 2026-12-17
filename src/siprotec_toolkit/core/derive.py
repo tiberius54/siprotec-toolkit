@@ -552,7 +552,8 @@ def _settings_ui(dev: Device, page: str, top: str, fg_type: dict, fn_type: dict)
     if fg_type.get(top) == "FGType_Security" and page == top:
         return f"Project tree > {dev.name} > Safety and security > Network access security"
     if fn == "FNType_PBMergingUnit":
-        return "Project tree > IEC 61850 stations > 9-2 Merging unit stream settings"
+        return (f"Project tree > {dev.name} > Merging-unit routing: select the {page.split(' > ')[-1]} stream row > "
+                "Properties > Settings")
     if fg_type.get(top) in ("FGType_StandardUI", "FGType_Breaker_3pol", "FGType_UserDef"):
         return (f"Project tree > {dev.name} > Settings > {page} "
                 "(DIGSI lists the group under its bay when one is assigned, e.g. Settings > Bay ... > group)")
