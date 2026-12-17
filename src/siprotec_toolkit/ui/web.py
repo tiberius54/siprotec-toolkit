@@ -1,6 +1,6 @@
 """Local web UI for the toolkit.
 
-    siprotec-ui [--port 8765] [--sessions sessions] [--no-browser]
+    siprotec-ui [--port 8765] [--sessions sessions] [--guides data/guides] [--no-browser]
 
 Serves one page on http://127.0.0.1:<port> (loopback only). Files chosen in
 the browser are sent to this process, processed with the toolkit and kept in
@@ -21,7 +21,7 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from siprotec_toolkit import __version__
 from siprotec_toolkit.capture import steplog
@@ -143,27 +143,92 @@ def api_scl(ws: Workspace, body: dict) -> dict:
     }
 
 
-def api_sessions(root: Path) -> dict:
+def api_sessions(root: Path, guides_root: Path | None = None) -> dict:
+    """Recorded sessions (root) and derived guides (guides_root). key = "<kind>/<folder>"."""
     out = []
-    if root.exists():
-        for log_path in sorted(root.glob("*/steplog.json")):
+    for kind, base in (("recorded", root), ("derived", guides_root)):
+        if base is None or not base.exists():
+            continue
+        for log_path in sorted(base.glob("*/steplog.json")):
+            key = f"{kind}/{log_path.parent.name}"
             try:
                 log = steplog.load(log_path)
             except Exception as e:  # noqa: BLE001 - show broken logs, don't hide them
-                out.append({"id": log_path.parent.name, "error": str(e)})
+                out.append({"id": log_path.parent.name, "key": key, "kind": kind, "error": str(e)})
                 continue
             s = log["session"]
-            out.append({"id": s["id"], "title": s["title"], "device": s.get("device", ""),
+            review = _load_review(log_path.parent)
+            out.append({"id": s["id"], "key": key, "kind": kind, "title": s["title"], "device": s.get("device", ""),
                         "started": s.get("started", ""), "steps": len(log["steps"]),
+                        "screens": sum(1 for st in log["steps"] if st.get("screens", {}).get("after")),
+                        "reviewed": len(review), "flagged": sum(1 for r in review.values() if r["verdict"] != "ok"),
                         "guide": (log_path.parent / "guide.html").exists()})
-    return {"root": str(root.resolve()), "sessions": out}
+    return {"root": str(root.resolve()), "guides_root": str(guides_root.resolve()) if guides_root else "",
+            "sessions": out}
+
+
+# ---------- guide review ----------
+
+REVIEW_FILE = "review.json"
+VERDICTS = {"ok", "wrong_ref", "wrong_step"}
+
+
+def _load_review(folder: Path) -> dict[str, dict]:
+    f = folder / REVIEW_FILE
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+
+
+def _guide_folder(roots: dict[str, Path | None], key: str) -> Path:
+    kind, _, name = key.partition("/")
+    base = roots.get(kind)
+    if base is None or not name or "/" in name or "\\" in name or name.startswith("."):
+        raise ValueError("unknown guide")
+    folder = (base / name).resolve()
+    if base.resolve() not in folder.parents or not (folder / "steplog.json").exists():
+        raise ValueError("unknown guide")
+    return folder
+
+
+def api_review_get(roots: dict[str, Path | None], key: str) -> dict:
+    folder = _guide_folder(roots, key)
+    log = steplog.load(folder / "steplog.json")
+    steps = [{"n": st["n"], "stage": st["stage"], "action": st["action"], "ui_path": st.get("ui_path", ""),
+              "manual_refs": st.get("manual_refs", []), "screen": st.get("screens", {}).get("after", ""),
+              "changes": len(st.get("verified_changes", []))} for st in log["steps"]]
+    return {"key": key, "title": log["session"]["title"], "steps": steps, "review": _load_review(folder)}
+
+
+def api_review_save(roots: dict[str, Path | None], body: dict) -> dict:
+    """Save one step's verdict. Corrections land in review.json next to the guide; nothing else changes."""
+    folder = _guide_folder(roots, body["guide"])
+    n = int(body["n"])
+    log = steplog.load(folder / "steplog.json")
+    if not 1 <= n <= len(log["steps"]):
+        raise ValueError(f"no step {n}")
+    verdict = body["verdict"]
+    if verdict not in VERDICTS:
+        raise ValueError(f"verdict must be one of {sorted(VERDICTS)}")
+    entry: dict = {"verdict": verdict, "action": log["steps"][n - 1]["action"],
+                   "comment": str(body.get("comment", ""))[:2000]}
+    if verdict == "wrong_ref":
+        cr = body.get("correct_ref") or {}
+        ref = {k: cr[k] for k in ("doc", "section", "url") if cr.get(k)}
+        if cr.get("page"):
+            ref["page"] = int(cr["page"])
+        entry["correct_ref"] = ref
+        entry["was"] = log["steps"][n - 1].get("manual_refs", [])
+    review = _load_review(folder)
+    review[str(n)] = entry
+    (folder / REVIEW_FILE).write_text(json.dumps(review, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"saved": n, "reviewed": len(review)}
 
 
 ROUTES = {"/api/record": api_record, "/api/diff": api_diff, "/api/find": api_find,
           "/api/edit": api_edit, "/api/scl": api_scl}
 
 
-def make_handler(ws: Workspace, sessions_root: Path):
+def make_handler(ws: Workspace, sessions_root: Path, guides_root: Path | None = None):
+    roots = {"recorded": sessions_root, "derived": guides_root}
     page = resources.files("siprotec_toolkit.ui").joinpath("index.html").read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
@@ -190,8 +255,26 @@ def make_handler(ws: Workspace, sessions_root: Path):
             if path == "/api/info":
                 return self._json(200, {"version": __version__})
             if path == "/api/sessions":
-                return self._json(200, api_sessions(sessions_root))
-            if path.startswith("/sessions/") and path.endswith("/guide.html"):
+                return self._json(200, api_sessions(sessions_root, guides_root))
+            if path == "/api/review":
+                try:
+                    key = parse_qs(urlparse(self.path).query).get("g", [""])[0]
+                    return self._json(200, api_review_get(roots, key))
+                except Exception as e:  # noqa: BLE001
+                    return self._json(404, {"error": str(e)})
+            if path.startswith("/guides/"):
+                # /guides/<kind>/<folder>/guide.html or /guides/<kind>/<folder>/screens/NNN.png
+                parts = [unquote(x) for x in path.split("/")[2:]]
+                if len(parts) >= 3:
+                    try:
+                        folder = _guide_folder(roots, f"{parts[0]}/{parts[1]}")
+                    except ValueError:
+                        return self._json(404, {"error": "not found"})
+                    f = (folder / "/".join(parts[2:])).resolve()
+                    types = {".html": "text/html; charset=utf-8", ".png": "image/png"}
+                    if folder in f.parents and f.exists() and f.suffix in types:
+                        return self._send(200, f.read_bytes(), types[f.suffix])
+            if path.startswith("/sessions/") and path.endswith("/guide.html"):  # older links
                 sid = unquote(path.split("/")[2])
                 f = (sessions_root / sid / "guide.html").resolve()
                 if sessions_root.resolve() in f.parents and f.exists():
@@ -200,6 +283,8 @@ def make_handler(ws: Workspace, sessions_root: Path):
 
         def do_POST(self):
             fn = ROUTES.get(urlparse(self.path).path)
+            if urlparse(self.path).path == "/api/review":
+                fn = lambda _ws, body: api_review_save(roots, body)  # noqa: E731
             if not fn:
                 return self._json(404, {"error": "not found"})
             if self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}"):
@@ -220,11 +305,12 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Local web UI for siprotec-toolkit")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--sessions", default="sessions", help="folder with recorded sessions")
+    p.add_argument("--guides", default=str(Path("data") / "guides"), help="folder with derived guides")
     p.add_argument("--no-browser", action="store_true")
     a = p.parse_args()
 
     ws = Workspace()
-    httpd = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(ws, Path(a.sessions)))
+    httpd = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(ws, Path(a.sessions), Path(a.guides)))
     url = f"http://127.0.0.1:{a.port}/"
     print(f"Toolkit UI on {url}  (Ctrl+C to stop)")
     if not a.no_browser:

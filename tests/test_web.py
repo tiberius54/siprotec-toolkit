@@ -59,3 +59,47 @@ def test_server_serves_page_and_refuses_cross_origin(ws, tmp_path):
         assert e.value.code == 403
     finally:
         httpd.shutdown()
+
+
+def _guides(tmp_path):
+    from siprotec_toolkit.__main__ import main
+
+    g = tmp_path / "guides"
+    main(["derive", str(FIX / "teax" / "device.teax"), str(g / "RELAY1"), "--manuals", str(tmp_path / "x.db")])
+    return g
+
+
+def test_guides_listed_and_reviewed(ws, tmp_path):
+    g = _guides(tmp_path)
+    roots = {"recorded": tmp_path / "none", "derived": g}
+    listing = web.api_sessions(tmp_path / "none", g)["sessions"]
+    assert [(s["key"], s["kind"], s["reviewed"]) for s in listing] == [("derived/RELAY1", "derived", 0)]
+    got = web.api_review_get(roots, "derived/RELAY1")
+    assert got["steps"][0]["n"] == 1 and got["review"] == {}
+    web.api_review_save(roots, {"guide": "derived/RELAY1", "n": 2, "verdict": "wrong_ref",
+                                "correct_ref": {"doc": "DIGSI 5 Manual", "page": "88"}, "comment": "see 3.2"})
+    web.api_review_save(roots, {"guide": "derived/RELAY1", "n": 1, "verdict": "ok"})
+    saved = json.loads((g / "RELAY1" / "review.json").read_text())
+    assert saved["2"]["correct_ref"] == {"doc": "DIGSI 5 Manual", "page": 88} and saved["1"]["verdict"] == "ok"
+    assert web.api_sessions(tmp_path / "none", g)["sessions"][0]["flagged"] == 1
+    for bad in ("derived/../x", "derived/", "other/RELAY1", "derived/RELAY1/.."):
+        with pytest.raises(ValueError):
+            web.api_review_get(roots, bad)
+    with pytest.raises(ValueError):
+        web.api_review_save(roots, {"guide": "derived/RELAY1", "n": 99, "verdict": "ok"})
+
+
+def test_server_serves_derived_guide(ws, tmp_path):
+    g = _guides(tmp_path)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(ws, tmp_path / "none", g))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        assert b"Configure a 7SX85" in urllib.request.urlopen(base + "/guides/derived/RELAY1/guide.html").read()
+        req = urllib.request.Request(base + "/api/review", data=json.dumps(
+            {"guide": "derived/RELAY1", "n": 1, "verdict": "ok"}).encode(), headers={"Content-Type": "application/json"})
+        assert json.loads(urllib.request.urlopen(req).read())["saved"] == 1
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(base + "/guides/derived/RELAY1/steplog.json")  # only html/png served
+    finally:
+        httpd.shutdown()

@@ -47,6 +47,11 @@ tr:hover td{background:#fafafa}
 .tag.critical,.tag.error{background:#fbe9ea;color:var(--bad)} .tag.warning{background:#fff3e0;color:var(--warn)}
 .tag.info{background:#eef0f3;color:var(--muted)} .tag.ok{background:#e6f4ec;color:var(--good)}
 .tag.on{background:var(--petrol-tint);color:var(--petrol-dark)}
+.rv{display:grid;grid-template-columns:200px 1fr;gap:16px;border-top:1px solid var(--line);padding:14px 0}
+.rv img{width:200px;border:1px solid var(--line);cursor:zoom-in} .rv .noimg{width:200px;height:110px;background:#f2f3f5;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
+.rv .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px} .rv .acts .btn{padding:5px 12px;font-size:13px}
+.rv .fix{display:none;gap:8px;margin-top:8px;align-items:center} .rv .fix input{width:auto;flex:1}
+.rv .ref{color:var(--muted);font-size:13px} .rv .path{font-family:Consolas,monospace;font-size:12px;color:var(--muted)}
 .msg{padding:10px 14px;margin-bottom:16px;border-left:4px solid var(--bad);background:#fbe9ea;display:none}
 .busy{color:var(--muted);display:none;margin-left:8px}
 .empty{color:var(--muted);padding:8px 0}
@@ -143,8 +148,9 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:24px}
 <!-- Guides -->
 <section id="guides">
   <h2>Training guides</h2>
-  <p class="lead">Sessions recorded with <span class="mono">siprotec-record</span>. Open a guide, then print to PDF from the browser if needed.</p>
+  <p class="lead">Guides derived from finished projects and sessions recorded with <span class="mono">siprotec-record</span>. Open a guide to read or print it; Review to check each step and its manual reference.</p>
   <div class="card"><div id="guideOut" class="empty">Loading…</div></div>
+  <div id="reviewOut"></div>
 </section>
 </main>
 <footer id="foot">Relay Engineering Toolkit</footer>
@@ -307,11 +313,52 @@ $("#sclGo").onclick = async () => {
 // ---------- Guides ----------
 async function loadGuides(){
   const r=await fetch("/api/sessions"); const j=await r.json();
-  $("#guideOut").innerHTML = j.sessions.length ? `<table><tr><th>Session</th><th>Device</th><th>Started</th><th style="text-align:right">Steps</th><th></th></tr>`+
-    j.sessions.map(s=>`<tr><td>${esc(s.title||s.id)}${s.error?`<br><span class="tag error">${esc(s.error)}</span>`:""}</td><td>${esc(s.device)}</td><td>${esc((s.started||"").slice(0,16).replace("T"," "))}</td><td class="num">${s.steps??""}</td>
-      <td>${s.guide?`<a href="/sessions/${encodeURIComponent(s.id)}/guide.html" target="_blank">Open guide</a>`:'<span class="tag info">not built</span>'}</td></tr>`).join("")+`</table>`
-    : `No sessions yet in <span class="mono">${esc(j.root)}</span>. Record one with <span class="mono">siprotec-record</span>.`;
+  $("#guideOut").innerHTML = j.sessions.length ? `<table><tr><th>Guide</th><th>Kind</th><th>Device</th><th style="text-align:right">Steps</th><th style="text-align:right">Screens</th><th>Review</th><th></th></tr>`+
+    j.sessions.map(s=>`<tr><td>${esc(s.title||s.id)}${s.error?`<br><span class="tag error">${esc(s.error)}</span>`:""}</td>
+      <td><span class="tag info">${esc(s.kind)}</span></td><td>${esc(s.device)}</td><td class="num">${s.steps??""}</td><td class="num">${s.screens??""}</td>
+      <td>${s.error?"":`${s.reviewed}/${s.steps} reviewed${s.flagged?` · <span class="tag warning">${s.flagged} flagged</span>`:""}`}</td>
+      <td style="white-space:nowrap">${s.guide?`<a href="/guides/${s.key.split("/").map(encodeURIComponent).join("/")}/guide.html" target="_blank">Open guide</a>`:'<span class="tag info">not built</span>'}
+      ${s.error?"":` · <a href="#" data-review="${esc(s.key)}">Review</a>`}</td></tr>`).join("")+`</table>`
+    : `No guides yet. Derived guides go in <span class="mono">${esc(j.guides_root)}</span> (<span class="mono">siprotec derive</span>); recorded sessions in <span class="mono">${esc(j.root)}</span>.`;
 }
+$("#guideOut").addEventListener("click", e => { const k=e.target.dataset.review; if(k){ e.preventDefault(); openReview(k); } });
+
+async function openReview(key){
+  const r=await fetch("/api/review?g="+encodeURIComponent(key)); const j=await r.json();
+  if (j.error){ $("#reviewOut").innerHTML=`<div class="card"><span class="tag error">${esc(j.error)}</span></div>`; return; }
+  const base="/guides/"+key.split("/").map(encodeURIComponent).join("/")+"/";
+  const refTxt = rs => rs.length ? rs.map(x=>`${esc(x.doc)}${x.page?`, p. ${x.page}`:""}${x.section?` · ${esc(x.section)}`:""}`).join("; ") : "no reference";
+  const badge = v => !v ? "" : v.verdict==="ok" ? `<span class="tag ok">OK</span>` : `<span class="tag warning">${v.verdict==="wrong_ref"?"wrong reference":"step wrong"}</span>`;
+  $("#reviewOut").innerHTML = `<div class="card"><h3>Review: ${esc(j.title)}</h3>
+    <p class="lead">Mark each step. For a wrong reference, give the right document and page; your corrections are saved next to the guide (review.json) and used to improve future references.</p>`+
+    j.steps.map(s=>{ const v=j.review[String(s.n)];
+      return `<div class="rv" data-n="${s.n}">
+        <div>${s.screen?`<a href="${base}${esc(s.screen)}" target="_blank"><img loading="lazy" src="${base}${esc(s.screen)}" alt="Step ${s.n}"></a>`:`<div class="noimg">no screenshot</div>`}</div>
+        <div><b>Step ${s.n}. ${esc(s.action)}</b> <span class="st">${badge(v)}</span><div class="path">${esc(s.stage)} · ${esc(s.ui_path)}</div>
+          <div class="ref">Reference: ${refTxt(s.manual_refs)}${v&&v.correct_ref&&v.correct_ref.doc?` → <b>${esc(v.correct_ref.doc)}${v.correct_ref.page?`, p. ${v.correct_ref.page}`:""}</b>`:""}</div>
+          ${v&&v.comment?`<div class="ref">Note: ${esc(v.comment)}</div>`:""}
+          <div class="acts"><button class="btn ghost" data-v="ok">Looks right</button><button class="btn ghost" data-v="wrong_ref">Wrong reference</button><button class="btn ghost" data-v="wrong_step">Step is wrong</button></div>
+          <div class="fix"><input type="text" class="doc" placeholder="Document (e.g. 7SX82-85 V11)" value="${esc((s.manual_refs[0]||{}).doc||"")}">
+            <input type="text" class="page" placeholder="Page" style="max-width:90px"><input type="text" class="comment" placeholder="Note (optional)">
+            <button class="btn save">Save</button></div>
+        </div></div>`; }).join("")+`</div>`;
+  $("#reviewOut").scrollIntoView({behavior:"smooth"});
+  $("#reviewOut").onclick = async e => {
+    const row=e.target.closest(".rv"); if(!row) return; const n=+row.dataset.n;
+    const v=e.target.dataset.v; const fix=row.querySelector(".fix");
+    if (v==="wrong_ref"||v==="wrong_step"){ fix.style.display="flex"; fix.dataset.v=v; row.querySelector(".doc").style.display=v==="wrong_ref"?"":"none"; row.querySelector(".page").style.display=v==="wrong_ref"?"":"none"; return; }
+    let body;
+    if (v==="ok") body={guide:key,n,verdict:"ok"};
+    else if (e.target.classList.contains("save")) body={guide:key,n,verdict:fix.dataset.v,comment:row.querySelector(".comment").value,
+        correct_ref:{doc:row.querySelector(".doc").value,page:row.querySelector(".page").value}};
+    else return;
+    const res=await fetch("/api/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}); const out=await res.json();
+    if (out.error){ alertBox(row,out.error); return; }
+    fix.style.display="none"; row.querySelector(".st").innerHTML=badge({verdict:body.verdict}); loadGuides();
+  };
+}
+function alertBox(row,msg){ row.querySelector(".st").innerHTML=`<span class="tag error">${esc(msg)}</span>`; }
+
 fetch("/api/info").then(r=>r.json()).then(j=>$("#foot").textContent=`Relay Engineering Toolkit ${j.version} · runs locally on this computer`);
 </script>
 </body>
