@@ -108,6 +108,7 @@ def cmd_derive(argv: list[str]) -> None:
     scd = _opt(argv, "--scd")
     db = _opt(argv, "--manuals", str(manuals.DEFAULT_DB))
     overrides = _opt(argv, "--overrides", str(review.DEFAULT_OVERRIDES))
+    template_name = _opt(argv, "--template-name", "")
     src, out = argv
     dev = teax_model.load(src)
     log = derive.derive(
@@ -117,6 +118,7 @@ def cmd_derive(argv: list[str]) -> None:
         scd=scl.load(scd) if scd else None,
         refs=manuals.ref_finder(db, dev.device_type),
         ref_overrides=review.load_overrides(overrides),
+        template_name=template_name,
     )
     d = Path(out)
     d.mkdir(parents=True, exist_ok=True)

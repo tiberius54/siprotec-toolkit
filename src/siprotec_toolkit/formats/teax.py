@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 _NS = re.compile(r"\{.*?\}")
-_PATH_TAGS = {"FunctionGroup", "Function", "FunctionBlock"}
+_PATH_TAGS = {"FunctionGroup", "Function", "FunctionBlock", "Aombay"}
 
 
 def _tag(el: ET.Element) -> str:
@@ -72,6 +72,16 @@ class TeaX:
         return [s for s in self.settings if t in s.name.lower() or t in s.path.lower() or t in s.internal.lower()]
 
 
+def _path(stack: list[tuple[str, str]]) -> str:
+    """Display path of a setting. A bay (Aombay) is part of the path only for the bay's own blocks;
+    function groups inside a bay keep their own name as the root, as DIGSI shows them."""
+    items = list(stack)
+    for i in range(len(items) - 1, -1, -1):
+        if items[i][0] == "Aombay" and any(t == "FunctionGroup" for t, _ in items[i + 1:]):
+            del items[i]
+    return " > ".join(n for _, n in items if n)
+
+
 def load(path: str | Path) -> TeaX:
     path = Path(path)
     doc = TeaX(path=path)
@@ -106,7 +116,7 @@ def load(path: str | Path) -> TeaX:
             doc.settings.append(
                 Setting(
                     uid=el.get("visibleUniqueId", ""),
-                    path=" > ".join(n for _, n in stack if n),
+                    path=_path(stack),
                     name=el.get("displayName", ""),
                     internal=el.get("internalName", ""),
                     type=el.get("type", ""),

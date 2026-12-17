@@ -43,6 +43,10 @@
             </siprotec5:FunctionBlock>
           </siprotec5:Function>
         </siprotec5:FunctionGroup>
+        <siprotec5:Aombay applicationLibItemName="AomBayType_BayUniversal" displayName="Bay F1" originalDisplayName="Bay 1" id="bay1">
+          <siprotec5:FunctionBlock displayName="General">
+            <siprotec5:Setting displayName="Bay-related sw.auth." internalName="BayAuth" type="BOOL" visibleUniqueId="5001.1"><siprotec5:Group index="1" value="false" /></siprotec5:Setting>
+          </siprotec5:FunctionBlock>
         <siprotec5:FunctionGroup applicationLibItemName="FGType_StandardUI" displayName="FEEDER PROT" displayNameIsDefault="false" id="fg-prot" visibleUniqueId="20">
           <siprotec5:Function applicationLibItemName="FNType_3ph_overcurrent_3pol_Bas" displayName="50/51 OC-3ph-B1" id="fn-oc" visibleUniqueId="20.1">
             <siprotec5:FunctionBlock displayName="Definite-T 1">
@@ -56,6 +60,14 @@
               <siprotec5:Setting displayName="Threshold" internalName="StrVal" type="FLOAT" baseUnit="A" visibleUniqueId="20.1.2.3"><siprotec5:Group index="1" value="2000" /></siprotec5:Setting>
             </siprotec5:FunctionBlock>
           </siprotec5:Function>
+        </siprotec5:FunctionGroup>
+        </siprotec5:Aombay>
+        <siprotec5:FunctionGroup applicationLibItemName="FGType_UserDef" displayName="Breaker MU" displayNameIsDefault="false" id="fg-ud" visibleUniqueId="30">
+          <siprotec5:FunctionBlock applicationLibItemName="FBType_Universal" displayName="XCBR1" lnClass="XCBR">
+            <siprotec5:Signal applicationLibItemName="SIPROTEC5_DOType_ENS_Behavior" displayName="Behavior" internalName="Beh" />
+            <siprotec5:Signal applicationLibItemName="SIPROTEC5_DOType_DPS_UDEF_with_dataNs" displayName="Position" internalName="Pos"><siprotec5:SignalSource ioType="BinaryInput" internalName="1.1" value="H" /></siprotec5:Signal>
+            <siprotec5:Signal applicationLibItemName="SIPROTEC5_DOType_ComProxy_SPS" displayName="Close command" internalName="ClsCmd" />
+          </siprotec5:FunctionBlock>
         </siprotec5:FunctionGroup>
       </siprotec5:FunctionalApplication>
       <digsi5:IecStation name="IEC station 1" />

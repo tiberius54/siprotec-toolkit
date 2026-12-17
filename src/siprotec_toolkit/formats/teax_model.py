@@ -58,6 +58,40 @@ class FunctionGroup:
     uid: str
     renamed: bool
     functions: list[Function] = field(default_factory=list)
+    bay: str = ""  # name of the bay the group sits in, if any
+    blocks: list[tuple[str, str]] = field(default_factory=list)  # (name, lib type) of blocks directly in the group
+
+
+@dataclass
+class Bay:
+    name: str
+    lib_type: str  # e.g. AomBayType_BayUniversal
+    original_name: str
+    groups: list[str] = field(default_factory=list)  # function groups inside the bay
+
+
+@dataclass
+class UserSignal:
+    name: str
+    internal: str  # data object name, e.g. Pos
+    do_type: str  # SIPROTEC5_DOType_...
+    sources: list[str] = field(default_factory=list)  # e.g. "FunctionKey 1 (P)", "BinaryInput 1.1 (H)"
+
+    @property
+    def kind(self) -> str:
+        """Short signal type as DIGSI's user-defined signal library names it."""
+        t = self.do_type.replace("SIPROTEC5_DOType_", "")
+        if t.startswith("ComProxy_"):
+            return "external " + t.split("_")[1] + " (from GOOSE)"
+        return t.split("_")[0]
+
+
+@dataclass
+class UserBlock:
+    group: str  # function group it sits in
+    name: str  # e.g. XCBR1
+    ln_class: str  # e.g. XCBR
+    signals: list[UserSignal] = field(default_factory=list)
 
 
 @dataclass
@@ -110,6 +144,9 @@ class Device:
     measuring_points: list[MeasuringPoint] = field(default_factory=list)
     mu_streams: list[MuStream] = field(default_factory=list)
     routings: list[Routing] = field(default_factory=list)
+    bays: list[Bay] = field(default_factory=list)
+    user_blocks: list[UserBlock] = field(default_factory=list)
+    iec_structure: dict[str, str] = field(default_factory=dict)  # IEC61850Structure view attributes
 
     @property
     def device_type(self) -> str:
@@ -163,6 +200,9 @@ def load(path: str | Path) -> Device:
     cur_dest: str | None = None
     streams_raw: list[tuple[str, str, str, list[str]]] = []
     cur_stream: list | None = None
+    cur_bay: Bay | None = None
+    cur_ub: UserBlock | None = None
+    ub_depth = 0
 
     for event, el in ET.iterparse(path, events=("start", "end")):
         tag = _tag(el)
@@ -224,9 +264,29 @@ def load(path: str | Path) -> Device:
                 streams_raw.append(cur_stream)  # type: ignore[arg-type]
             elif tag == "SourceRef" and cur_stream is not None and parent == "MergingUnitRouting":
                 cur_stream[3].append(el.get("targetId", ""))
-            elif tag == "FunctionGroup":
+            elif tag == "Aombay":
+                cur_bay = Bay(el.get("displayName", ""), el.get("applicationLibItemName", ""),
+                              el.get("originalDisplayName", ""))
+                dev.bays.append(cur_bay)
+            elif tag == "IEC61850Structure":
+                dev.iec_structure = dict(el.attrib)
+            elif tag == "FunctionBlock" and el.get("applicationLibItemName") == "FBType_Universal":
+                cur_ub = UserBlock(fg_stack[-1].name if fg_stack else "", el.get("displayName", ""),
+                                   el.get("lnClass", ""))
+                ub_depth = len(depth_tags)
+                dev.user_blocks.append(cur_ub)
+            elif tag == "Signal" and cur_ub is not None and parent == "FunctionBlock":
+                cur_ub.signals.append(UserSignal(el.get("displayName", ""), el.get("internalName", ""),
+                                                 el.get("applicationLibItemName", "")))
+            elif tag == "SignalSource" and cur_ub is not None and parent == "Signal" and cur_ub.signals:
+                cur_ub.signals[-1].sources.append(
+                    f"{el.get('ioType', '')} {el.get('internalName', '')} ({el.get('value', '')})")
+            if tag == "FunctionGroup":
                 fg = FunctionGroup(el.get("displayName", ""), el.get("applicationLibItemName", ""),
                                    el.get("visibleUniqueId", ""), el.get("displayNameIsDefault") == "false")
+                if cur_bay is not None and parent == "Aombay":
+                    fg.bay = cur_bay.name
+                    cur_bay.groups.append(fg.name)
                 names[el.get("id", "")] = fg.name
                 fg_stack.append(fg)
                 dev.function_groups.append(fg)
@@ -240,12 +300,18 @@ def load(path: str | Path) -> Device:
                 stack.append(fn.name)
             elif tag == "FunctionBlock":
                 stack.append(el.get("displayName", ""))
+                if parent == "FunctionGroup" and fg_stack:
+                    fg_stack[-1].blocks.append((el.get("displayName", ""), el.get("applicationLibItemName", "")))
             elif tag == "Signal":
                 signal_stack.append(el.get("displayName", ""))
             elif tag == "SignalDestination" and signal_stack and el.get("value") == "X":
                 dev.routings.append(Routing(" > ".join(n for n in stack if n), signal_stack[-1], el.get("ioType", "")))
             continue
 
+        if tag == "FunctionBlock" and cur_ub is not None and len(depth_tags) == ub_depth:
+            cur_ub = None
+        elif tag == "Aombay":
+            cur_bay = None
         depth_tags.pop()
         if tag == "FunctionGroup":
             fg_stack.pop()

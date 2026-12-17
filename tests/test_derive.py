@@ -46,8 +46,8 @@ def test_derive_without_baseline_lists_values_and_collapses_off_stages():
     assert stages == sorted(stages, key=derive.STAGES.index)
     oc = _by_action(log)["Set FEEDER PROT > 50/51 OC-3ph-B1"]
     params = {c["param"]: c["to"] for c in oc["verified_changes"]}
-    assert params == {"Definite-T 1: Mode": "On", "Definite-T 1: Threshold": "1500",
-                      "Definite-T 1: Operate delay": "0.3", "Definite-T 2: Mode": "Off"}
+    assert params == {"Definite-T 1: Mode": "on", "Definite-T 1: Threshold": "1500",
+                      "Definite-T 1: Operate delay": "0.3", "Definite-T 2: Mode": "off"}
     assert "Definite-T 2" in oc["notes"] and "Threshold 30 to 40000 A" in oc["notes"]
     route = _by_action(log)["Route signals to the FaultLog"]
     assert route["verified_changes"][0]["param"].endswith("Definite-T 1 > Operate")
@@ -62,15 +62,16 @@ def test_derive_with_baseline_keeps_only_real_changes():
     assert oc == [{"param": "Definite-T 1: Threshold", "from": "1200", "to": "1500", "unit": "A"}]
     ct = steps["Set Power system > MU_CT1"]["verified_changes"]
     assert ct == [{"param": "CT 3-phase: Rated primary current", "from": "1", "to": "1000", "unit": "A"}]
-    fn = steps["Set up the Power system function group"]["verified_changes"]
-    assert fn == [{"param": "Rename function", "from": "Meas.point I-3ph 1", "to": "MU_CT1"}]
+    fn = steps["Set up the measuring points (Power system)"]["verified_changes"]
+    assert fn == [{"param": "Rename function Meas.point I-3ph 1", "from": "Meas.point I-3ph 1", "to": "MU_CT1"}]
     prot = steps["Set up the FEEDER PROT function group"]["verified_changes"]
-    assert prot == [{"param": "Rename function group", "from": "VI 3ph 1", "to": "FEEDER PROT"},
-                    {"param": "Delete function", "from": "67 Dir.OC-3ph-B1", "to": None}]
+    assert prot == [{"param": "Rename function group VI 3ph 1", "from": "VI 3ph 1", "to": "FEEDER PROT"},
+                    {"param": "Delete function 67 Dir.OC-3ph-B1", "from": "67 Dir.OC-3ph-B1",
+                     "to": "right-click > Delete > Yes"}]
     assert steps["Delete the Disconnector 1 function group"]["stage"] == "Functions"
-    assert [c["param"] for c in steps["Route signals to the FaultLog"]["verified_changes"]] == [
+    assert [c["param"] for c in steps["Check the routing to the FaultLog"]["verified_changes"]] == [
         "FEEDER PROT > 50/51 OC-3ph-B1 > Definite-T 1 > Operate"]
-    assert "Route signals to the EventLog" not in steps
+    assert "Check the routing to the EventLog" not in steps
 
 
 def test_derive_iec_steps_and_refs(tmp_path):
@@ -125,8 +126,26 @@ def test_port_steps_follow_digsi_editor_pages():
     assert "PTP slave" in net["notes"] and "greyed out" in net["notes"]
     comm = {c["param"]: c["to"] for c in
             steps["Set the Ethernet interface F:ETH-BD-2FO: Communication (9-2 Client)"]["verified_changes"]}
-    assert comm["Settings > 9-2 Client: Number of SMV channels"] == "8"
+    assert comm["Settings > 9-2 Client: Number of SMV channels (read-only, DIGSI sets it from the subscription)"] == "8"
     assert not any("Sampling rate" in k for k in comm)  # not shown in DIGSI
     red = steps["Set the Ethernet interface F:ETH-BD-2FO: Redundancy (PRP)"]
     assert red["verified_changes"][0]["to"] == "PRP"
     assert "Set the Ethernet interface F:ETH-BD-2FO: Service (DIGSI)" in steps
+
+
+def test_bay_user_block_and_cleanup_steps():
+    d = teax_model.load(DEV)
+    assert d.bays[0].groups == ["FEEDER PROT"] and d.function_groups[0].bay == "" and d.function_groups[1].bay == "Bay F1"
+    ub = d.user_blocks[0]
+    assert (ub.group, ub.name, ub.ln_class) == ("Breaker MU", "XCBR1", "XCBR")
+    assert [(x.internal, x.kind, x.sources) for x in ub.signals[1:]] == [
+        ("Pos", "DPS", ["BinaryInput 1.1 (H)"]), ("ClsCmd", "external SPS (from GOOSE)", [])]
+    assert any(st.path == "Bay F1 > General" for st in teax.load(DEV).settings)
+    log = derive.derive(teax.load(DEV), d, baseline=teax.load(BLANK), baseline_dev=teax_model.load(BLANK))
+    steps = _by_action(log)
+    bay = steps["Create the bay Bay F1 and move its function groups into it"]
+    assert {"param": "Function group in bay", "from": None, "to": "FEEDER PROT"} in bay["verified_changes"]
+    blk = steps["Add the user-defined function block XCBR1 to the Breaker MU group"]["verified_changes"]
+    assert blk[1] == {"param": "Signal Position", "from": None, "to": "DPS, data object Pos, source BinaryInput 1.1 (H)"}
+    assert "Clean up the charts and display pages after deleting the switches" in steps
+    assert steps["Set Bay F1"]["verified_changes"][0]["param"] == "General: Bay-related sw.auth."
