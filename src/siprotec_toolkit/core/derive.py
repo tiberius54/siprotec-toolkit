@@ -282,7 +282,7 @@ def _comm_notes(ap) -> str:
         notes.append("DIGSI ticks IEC 61850-8-1 automatically (greyed) when a 9-2 protocol is selected.")
     if "9-2 Merg.unit" in ap.protocols:
         notes.append("9-2 Merg.unit has no settings page here; the stream is set under IEC 61850 stations > "
-                     "9-2 Merging unit stream settings.")
+                     "the Merging-unit routing stream row > Properties > Settings.")
     return " ".join(notes)
 
 
@@ -960,7 +960,7 @@ def derive(
                    "DataSet row. Addresses: Network tab"
                    if tab == "GOOSE" else
                    f"{cfg} > SMV: check the stream the merging unit publishes (defined in DIGSI under "
-                   "Protocols > 9-2 Merg.unit and IEC 61850 stations > 9-2 Merging unit stream settings). Addresses: Network tab")
+                   "Protocols > 9-2 Merg.unit and Merging-unit routing > stream row > Properties > Settings). Addresses: Network tab")
             steps.append(_Step(
                 STAGES[6], f"Publish {cb.kind} control block {cb.name} with dataset {cb.dataset}", how, [
                     {"param": "Control block", "from": None, "to": cb.ref},
