@@ -1,0 +1,15 @@
+<tea-x:TEA-X_Document xmlns:tea-x="http://www.siemens.com/energy/2008/tea-x" xmlns:s5="http://www.siemens.com/energy/2008/tea-x/Siprotec5">
+  <tea-x:DocumentInfo created="2026-12-16T20:00:00" formatVersion="V02.03.00"/>
+  <tea-x:Projects><tea-x:Project displayName="LabProject"/></tea-x:Projects>
+  <tea-x:Applications><s5:Application internalName="x" applicationConfigVersion="V10.00.01">
+    <s5:FunctionGroup displayName="Transformer diff.">
+      <s5:Function displayName="87T diff. prot. 1">
+        <s5:FunctionBlock displayName="I-DIFF">
+          <s5:Setting visibleUniqueId="901.1.100" displayName="Slope 1" internalName="Slp1" type="INT" divisor="100"><s5:Group index="1" value="30"/><s5:Group index="2" value="30"/></s5:Setting>
+          <s5:Setting visibleUniqueId="901.1.1" displayName="Mode" internalName="Mod" type="ENUM"><s5:Group index="1" value="on"/></s5:Setting>
+          
+        </s5:FunctionBlock>
+      </s5:Function>
+    </s5:FunctionGroup>
+  </s5:Application></tea-x:Applications>
+</tea-x:TEA-X_Document>
