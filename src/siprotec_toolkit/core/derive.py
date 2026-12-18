@@ -879,9 +879,11 @@ def derive(
         steps.append(_Step(
             STAGES[3], f"Route measuring point {mp.name}" + (" and connect it to its function groups" if mp.feeds else ""),
             how, ch,
-            notes=("The cell shows 'Source not configured in system configurator' until the SV subscription is made. "
-                   "Connections the template already has need no change." if mp.process_bus else
-                   "Connections the template already has need no change."),
+            notes=(("The cell shows 'Source not configured in system configurator' until the SV subscription is "
+                    "made. " if mp.process_bus else "") +
+                   ("Groups copied into a bay lost their connections, so connect them here. "
+                    if any(g.bay and g.name in mp.feeds for g in dev.function_groups) else
+                    "Connections the template already has need no change.")),
             why=("A process-bus measuring point gets its samples from a merging unit instead of the device's own CT inputs."
                  if mp.process_bus else "The measuring point ties physical CT/VT terminals to the functions that use them."),
             topic="measuring point routing function group connections", manual="device",
