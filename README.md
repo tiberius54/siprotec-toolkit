@@ -42,7 +42,10 @@ siprotec-ui            # opens http://127.0.0.1:8765 (this computer only)
 ```
 
 Tabs: fault records (health, waveforms, phasors, events), fault viewer (zoom,
-two cursors, binary timeline, phasor diagram, sequence components), project archive
+two cursors, binary timeline, phasor diagram, sequence components, compare and
+calculated channels, record history, one-click fault report (HTML that prints to
+PDF, optional name hiding), CSV/COMTRADE export of the window on screen, saved
+views per channel layout), project archive
 (open a DIGSI .dz5 by path: devices, DIGSI history, fault records, IEC 61850
 station, all read without DIGSI), settings (compare,
 find), edit a copy (writes a new TEA-X, verified by diff), IEC 61850 station

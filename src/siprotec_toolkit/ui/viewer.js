@@ -103,6 +103,7 @@ function start() {
       <div class="seg" id="vMode"><button data-v="0" class="on">Instantaneous</button><button data-v="1">RMS (fundamental)</button></div>
       <div class="seg" id="vWin"><button data-w="-50,150">−50 to +150 ms</button><button data-w="-200,400">−200 to +400 ms</button><button data-w="all" class="on">Whole record</button></div>
       <span class="vcur" id="vCur"></span>
+      <span class="vview"><button class="btn ghost" id="vViewSave" style="padding:3px 10px">Save view</button> <button class="btn ghost" id="vViewForget" style="padding:3px 10px">Forget view</button> <span class="vhelp" id="vViewMsg" style="margin:0"></span></span>
     </div>
     <p class="vhelp">Wheel to zoom, drag to pan, double-click to reset. Click sets cursor 1, Shift+click or right-click sets cursor 2. Left/Right arrows step cursor 1 by one sample.</p>
     <div class="vgrid">
@@ -128,6 +129,23 @@ function start() {
     <p class="vhelp" style="margin:6px 0 0">Channels in [brackets], primary values. + − × ÷ ^ and abs, sqrt, min, max, rms (fundamental), h2, h5 (harmonic RMS), deriv (per ms). Example: 100 * h2([CT XFMR:I A]) / rms([CT XFMR:I A]).</p>
     <div id="vCalcList" style="margin-top:8px"></div>
   </div>
+  <div class="card"><h3>Report and export</h3>
+    <div class="row">
+      <label class="f">Report title<input type="text" id="vRepTitle" placeholder="Fault report – device name"></label>
+      <label class="f">Names to hide (station, device, others; comma separated)<input type="text" id="vRepScrub" placeholder="leave empty to keep the names"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="f">Your notes for the report<textarea id="vRepNotes" rows="2" style="width:100%;font:inherit"></textarea></label>
+    </div>
+    <div class="row" style="margin-top:8px;align-items:center;gap:14px">
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="vRepWin" checked> Use the time window on screen and cursor 1 for the phasors</label>
+      <button class="btn" id="vRepGo">Fault report</button>
+      <button class="btn ghost" id="vCsvGo">Export CSV</button>
+      <button class="btn ghost" id="vCtrGo">Export COMTRADE</button>
+      <span class="busy" id="vRepBusy">Building…</span>
+    </div>
+    <p class="vhelp" style="margin:6px 0 0">The report is one HTML file with every plot inside it: open it in a browser and print to PDF. Exports hold the channels shown on the left (recorded channels only) and the time window on screen; COMTRADE exports are new files, the source record is not changed. Names to hide also replace the station and device in a COMTRADE export.</p>
+  </div>
   <div class="card"><h3>Values at the cursors</h3><div id="vRead"></div></div>
   <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:8px"><h3 style="margin:0">Phasors at cursor 1</h3>
     <label class="f" style="flex:0 1 320px;min-width:220px">Angle reference (0°)<select id="vRef"></select></label></div>
@@ -137,7 +155,7 @@ function start() {
     <p class="vhelp" style="margin:8px 0 0">2nd and 5th harmonic over time are in the channel list on the left, under each current group. The window is the shortest whole number of cycles that is a whole number of samples, so harmonics don't pick up leakage from the fundamental.</p></div>
   <div class="card" id="v87card" style="display:none"><h3>Transformer differential (87T), recomputed from the phase currents</h3><div id="v87form"></div><div id="v87out"></div></div>
   <div class="card" id="vSetCard" style="display:none"><h3>Settings of the functions in this record</h3><div id="vSet"></div></div>`;
-  buildPicker(); buildRef(); wireBar(); layout(); showSummary(); buildSpectrum(); build87(); wireCompare();
+  buildPicker(); buildRef(); wireBar(); layout(); showSummary(); buildSpectrum(); build87(); wireCompare(); wireReport(); wireViews();
 }
 
 // ---------- controls ----------
@@ -424,6 +442,83 @@ function listCalcs() {
     buildPicker(); listCalcs(); layout(); };
 }
 
+// ---------- report and export ----------
+function download(name, text, type) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function scrubList() { return $("#vRepScrub").value.split(",").map(x => x.trim()).filter(Boolean); }
+function windowBody() {
+  if (!$("#vRepWin").checked) return {};
+  const t = J.t_ms, whole = S.view[0] <= t[0] && S.view[1] >= t[t.length - 1];
+  return whole ? {at_ms: t[S.c1]} : {from_ms: S.view[0], to_ms: S.view[1], at_ms: t[S.c1]};
+}
+async function busyRun(fn) {
+  $("#vRepBusy").style.display = "inline"; window.showError("");
+  try { await fn(); } catch (e) { window.showError(String(e.message || e)); } finally { $("#vRepBusy").style.display = "none"; }
+}
+function wireReport() {
+  $("#vRepGo").onclick = () => busyRun(async () => {
+    const body = {rec: J.rec, name: J.name, title: $("#vRepTitle").value.trim(), notes: $("#vRepNotes").value,
+      scrub: scrubList(), primary: S.primary, ...windowBody()};
+    if (J.d87req) Object.assign(body, J.d87req);
+    const r = await post("/api/viewer/report", body);
+    download(r.filename, r.html, "text/html");
+  });
+  const exp = format => busyRun(async () => {
+    const chans = J.channels.filter(c => c.ok && !c.derived && S.sel.has(c.name)).map(c => c.name);
+    if (!chans.length) throw new Error("Tick at least one recorded channel on the left to export.");
+    const w = $("#vRepWin").checked ? {from_ms: S.view[0], to_ms: S.view[1]} : {};
+    const sc = scrubList();
+    const r = await post("/api/viewer/export", {rec: J.rec, name: sc.length ? "record" : J.name, format, channels: chans,
+      primary: S.primary, station: sc[0] ? "Station" : "", device: sc[1] ? "Device" : "", ...w});
+    r.files.forEach(f => download(f.name, f.text, format === "csv" ? "text/csv" : "text/plain"));
+  });
+  $("#vCsvGo").onclick = () => exp("csv");
+  $("#vCtrGo").onclick = () => exp("comtrade");
+}
+
+// ---------- saved views (per channel layout, kept in this browser) ----------
+function layoutKey() {
+  const names = J.channels.filter(c => !c.derived).map(c => c.name).sort().join("|");
+  let h = 2166136261; for (let i = 0; i < names.length; i++) { h ^= names.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return "siprotec.view." + (h >>> 0).toString(16) + "." + J.channels.filter(c => !c.derived).length;
+}
+function setSeg(id, attr, val) { $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset[attr] === val)); }
+function wireViews() {
+  $("#vViewSave").onclick = () => {
+    const v = {sel: [...S.sel].filter(n => !n.includes(" · ") && !n.startsWith("87T recomputed")), primary: S.primary, rms: S.rms, ref: S.ref,
+      view: S.view, calcs: J.calcs.map(c => ({name: c.name, formula: c.formula,
+        unit: J.channels.find(x => x.name === "Calculated:" + c.name)?.unit || ""})), saved: new Date().toISOString()};
+    try { localStorage.setItem(layoutKey(), JSON.stringify(v)); $("#vViewMsg").textContent = "View saved for records with these channels."; }
+    catch (e) { window.showError("Could not save the view in this browser: " + e.message); }
+  };
+  $("#vViewForget").onclick = () => { localStorage.removeItem(layoutKey()); $("#vViewMsg").textContent = "Saved view removed."; };
+  applyView();
+}
+async function applyView() {
+  let v; try { v = JSON.parse(localStorage.getItem(layoutKey()) || "null"); } catch { v = null; }
+  if (!v) { $("#vViewMsg").textContent = ""; return; }
+  const t = J.t_ms;
+  S.primary = !!v.primary; S.rms = !!v.rms; setSeg("#vPS", "v", S.primary ? "1" : "0"); setSeg("#vMode", "v", S.rms ? "1" : "0");
+  if (v.ref && J.channels.some(c => c.name === v.ref && c.ok)) S.ref = v.ref;
+  if (Array.isArray(v.view)) { const a = Math.max(v.view[0], t[0]), b = Math.min(v.view[1], t[t.length - 1]);
+    if (b > a) { S.view = [a, b]; setSeg("#vWin", "w", ""); } }
+  const okNames = new Set(J.channels.filter(c => c.ok).map(c => c.name));
+  S.sel = new Set((v.sel || []).filter(n => okNames.has(n)));
+  for (const c of v.calcs || []) {
+    try {
+      const r = await post("/api/viewer/calc", {rec: J.rec, formula: c.formula, name: c.name});
+      const name = "Calculated:" + r.name; J.channels = J.channels.filter(x => x.name !== name);
+      J.channels.push({name, group: "Calculated", label: r.name, unit: c.unit, ok: true, derived: true, calc: r.formula, health: [], y: r.y, yr: r.yr, re: [], im: []});
+      J.calcs = J.calcs.filter(x => x.name !== r.name).concat([r]);
+      if ((v.sel || []).includes(name)) S.sel.add(name);
+    } catch (e) { /* a formula that doesn't fit this record is skipped */ }
+  }
+  buildPicker(); buildRef(); listCalcs(); layout();
+  $("#vViewMsg").textContent = `Saved view applied (${(v.saved || "").slice(0, 10)}).`;
+}
+
 // ---------- fault summary ----------
 function showSummary() {
   const s = J.summary, ms = v => v == null ? "–" : (v >= 0 ? "+" : "") + fmt(v, 1) + " ms";
@@ -510,7 +605,7 @@ async function compute87() {
   try {
     const res = await fetch("/api/viewer/diff87t", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({rec: J.rec, sides, char})});
     const d = await res.json(); if (!res.ok) throw new Error(d.error || res.statusText);
-    J.d87 = d;
+    J.d87 = d; J.d87req = {sides, char};
     // computed Idiff / Irest as channels on the shared time axis (nearest computed point)
     J.channels = J.channels.filter(c => !c.from87);
     const near = J.t_ms.map(t => { let lo = 0, hi = d.t_ms.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (d.t_ms[m] < t) lo = m; else hi = m; } return Math.abs(d.t_ms[lo] - t) <= Math.abs(d.t_ms[hi] - t) ? lo : hi; });
