@@ -698,11 +698,13 @@ def _added_signal_steps(dev: Device, base: Device | None) -> list[_Step]:
     if pages_new or pages_gone:
         out.append(_Step(
             STAGES[2], "Set up the display pages",
-            f"Project tree > {dev.name} > Display pages: right-click > Add new display page / right-click a page > Delete",
+            (f"Project tree > {dev.name} > Display pages: double-click Add new display page (creates Page_1), rename "
+             "it with F2; right-click a page > Delete > Yes"),
             [{"param": f"Delete display page {n}", "from": n, "to": "right-click > Delete > Yes"} for n in pages_gone] +
             [{"param": "Add display page", "from": None, "to": n} for n in pages_new],
             why="Display pages are what the operator sees on the device front panel.",
-            notes="Draw each page's content as in the finished project; the export lists the pages but not their drawing.",
+            notes="The TEA-X lists the pages but not their drawing. To copy the drawings, export them from the "
+                  "finished project with Export > 'DSP5 - Display pages of single device' and import that file.",
             topic="display page add", manual="digsi",
         ))
     sigs = [(p, x) for p, x in dev.added_signals if p != "Display pages" and (p, x.name) not in have]
@@ -714,7 +716,7 @@ def _added_signal_steps(dev: Device, base: Device | None) -> list[_Step]:
              "Library > Types > User-defined functions > User-defined signals onto the block; right-click a signal "
              "> Delete to remove it"),
             [{"param": f"{p}: add {x.name}", "from": None,
-              "to": f"{x.kind}, IEC 61850 name {x.internal}" + (", control model direct w. normal secur."
+              "to": f"{x.kind}, IEC 61850 name {x.internal}" + (", control model direct w. normal secur. (default)"
                                                                  if x.kind.endswith("(SPC)") else "")}
              for p, x in sigs] +
             [{"param": f"{p}: delete {n}", "from": n, "to": "right-click > Delete > Yes"} for p, n in gone],

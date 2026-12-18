@@ -73,7 +73,7 @@ class Bay:
 _SIGNAL_LIB = {  # data-object type -> item in Types > User-defined functions > User-defined signals
     "DPS": "Double-point indication (DPS)",
     "SPS": "Single-point indication, stored (SPS)",
-    "SPC": "Single-point controllable (SPC)",
+    "SPC": "Controllable single point (SPC)",
 }
 
 
