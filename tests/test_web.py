@@ -32,6 +32,21 @@ def test_record(ws):
     assert j["wave"]["series"] and len(j["wave"]["t_ms"]) == len(j["wave"]["series"][0]["y"])
 
 
+def test_viewer(ws):
+    files = [up(FIX / "comtrade" / f"synthetic.{e}") for e in ("cfg", "dat", "hdr")]
+    j = web.api_viewer(ws, {"files": files})
+    json.dumps(j, allow_nan=False)
+    n = len(j["t_ms"])
+    good = {c["name"]: c for c in j["channels"]}["CT X:I A"]
+    assert good["ok"] and len(good["y"]) == len(good["re"]) == n
+    assert good["re"][0] is None and abs(complex(good["re"][150], good["im"][150])) == pytest.approx(100, rel=0.02)
+    assert good["to_secondary"] == pytest.approx(5 / 600)
+    bad = {c["name"]: c for c in j["channels"]}["Diff:I diff.:phs A"]
+    assert not bad["ok"] and "non_finite_scaling" in bad["health"]
+    assert [b["channel"] for b in j["binaries"]] == ["Prot:Pickup", "CB:Trip"]
+    assert j["sets"] == []
+
+
 def test_diff_find_edit(ws):
     j = web.api_diff(ws, {"a": up(FIX / "teax" / "before.teax"), "b": up(FIX / "teax" / "after.teax")})
     assert len(j["changes"]) == 2
@@ -52,6 +67,7 @@ def test_server_serves_page_and_refuses_cross_origin(ws, tmp_path):
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
         assert b"Relay Engineering" in urllib.request.urlopen(base + "/").read()
+        assert b"api/viewer" in urllib.request.urlopen(base + "/viewer.js").read()
         assert json.loads(urllib.request.urlopen(base + "/api/sessions").read())["sessions"] == []
         req = urllib.request.Request(base + "/api/scl", data=b"{}", headers={"Origin": "http://evil.example"})
         with pytest.raises(urllib.error.HTTPError) as e:
@@ -157,3 +173,34 @@ def test_dz5_archive(ws, tmp_path):
     with pytest.raises(ValueError):
         web.api_dz5_open(ws, {"path": str(tmp_path / "missing.dz5")})
     assert arc.read_bytes() == before  # read only
+
+
+def test_viewer_f2_endpoints(ws, tmp_path):
+    import math
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from recgen import sine, step, write
+
+    n = 800
+    lv = [sine(n, 1000, d - 30) for d in (0, -120, 120)]
+    hv = [sine(n, 100, d + 180) for d in (0, -120, 120)]  # through current on a 10:1 Dy1: LV lags HV by 30 deg
+    an = {f"CT H:I {p}": ("A", hv[i]) for i, p in enumerate("ABC")}
+    an.update({f"CT L:I {p}": ("A", lv[i]) for i, p in enumerate("ABC")})
+    cfg = write(tmp_path / "x.cfg", an, {"Diff:87T 1:I-DIFF:Operate:phs A": step(n, 201)}, ct_primary=2000)
+    j = web.api_viewer(ws, {"files": [up(cfg), up(cfg.with_suffix(".dat"))]})
+    assert any("operated at" in x for x in j["summary"]["notes"])
+    assert {h["order"] for h in j["harmonics"]} == {2, 5}
+    sp = web.api_viewer_spectrum(ws, {"rec": j["rec"], "channel": "CT L:I A", "index": 500})
+    assert sp["pct"][1] == pytest.approx(100) and sp["pct"][2] < 1
+    t = web.api_viewer_teax(ws, {"rec": j["rec"], "file": up(FIX / "teax" / "xfmr.teax")})
+    assert [s["name"] for s in t["sides"]] == ["HV side", "LV side"] and t["characteristic"]["threshold"] == 0.3
+    d = web.api_viewer_diff87t(ws, {"rec": j["rec"], "sides": [
+        {"mp": "CT H", "rated_current": 100, "vector_group": 0, "eliminate_i0": False},
+        {"mp": "CT L", "rated_current": 1000, "vector_group": 1, "eliminate_i0": False}],
+        "char": t["characteristic"]})
+    json.dumps(d, allow_nan=False)
+    assert d["summary"]["operate_points"] == 0
+    assert max(x for x in d["irest"][0] if x is not None) == pytest.approx(1.0, rel=0.03)
+    assert max(x for x in d["idiff"][0][40:] if x is not None) < 0.05
+    assert not math.isnan(d["curve"][0][1])

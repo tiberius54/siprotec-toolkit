@@ -41,7 +41,8 @@ pytest
 siprotec-ui            # opens http://127.0.0.1:8765 (this computer only)
 ```
 
-Tabs: fault records (health, waveforms, phasors, events), project archive
+Tabs: fault records (health, waveforms, phasors, events), fault viewer (zoom,
+two cursors, binary timeline, phasor diagram, sequence components), project archive
 (open a DIGSI .dz5 by path: devices, DIGSI history, fault records, IEC 61850
 station, all read without DIGSI), settings (compare,
 find), edit a copy (writes a new TEA-X, verified by diff), IEC 61850 station

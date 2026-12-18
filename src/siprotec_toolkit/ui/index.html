@@ -65,6 +65,39 @@ tr:hover td{background:#fafafa}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media (max-width:900px){.split{grid-template-columns:1fr}header{padding:0 16px}main{padding:20px 16px}}
 footer{color:var(--muted);font-size:12px;text-align:center;padding:24px}
+/* Fault viewer */
+select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#fff;width:100%}
+.vbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--petrol)}
+.seg button{background:#fff;color:var(--petrol-dark);border:0;font:inherit;font-size:13px;padding:5px 12px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--petrol)}
+.seg button.on{background:var(--petrol);color:#fff}
+.vcur{margin-left:auto;font-size:13px;font-variant-numeric:tabular-nums}
+.vhelp{color:var(--muted);font-size:12px;margin:8px 0 12px}
+.vgrid{display:grid;grid-template-columns:230px 1fr;gap:16px}
+.vpick{max-height:640px;overflow:auto;border-right:1px solid var(--line);padding-right:8px;font-size:13px}
+.vpick .pg{margin-bottom:8px}
+.vpick label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.vpick .pgh{font-weight:600;color:var(--ink);font-size:12px}
+.vpick .pc{padding-left:18px}
+.vpick .pc.bad{color:#aab;cursor:default}
+.vplots{outline:none;min-width:0}
+.vplots canvas{display:block;width:100%;border-bottom:1px solid #f0f1f3;cursor:crosshair}
+.vph{display:flex;gap:28px;flex-wrap:wrap}
+.vpd{flex:1;min-width:280px;max-width:520px}
+.vpd svg{width:300px;max-width:100%;display:block;margin:6px 0}
+.vleg{font-size:12px}
+.vleg div{display:flex;gap:8px;align-items:center}
+.vleg i{display:inline-block;width:18px}
+.vleg .num{margin-left:auto;font-variant-numeric:tabular-nums}
+.vsum{font-size:15px;color:var(--ink);margin:0 0 12px}
+.vnotes{margin:12px 0 0;padding-left:18px;color:var(--warn)}
+.vform{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.vform label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
+.vform input[type=number],.vform select{font:inherit;padding:5px 8px;border:1px solid var(--line);width:100%}
+.vside{display:grid;grid-template-columns:1.3fr 1fr 1fr .8fr;gap:10px;align-items:end;margin-bottom:8px}
+.v87{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.v87 svg{width:520px;max-width:100%;display:block}
 </style>
 </head>
 <body>
@@ -72,6 +105,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:24px}
   <h1>Relay Engineering <span>Toolkit</span></h1>
   <nav id="nav">
     <button data-tab="records" class="on">Fault records</button>
+    <button data-tab="viewer">Fault viewer</button>
     <button data-tab="archive">Project archive</button>
     <button data-tab="settings">Settings</button>
     <button data-tab="edit">Edit a copy</button>
@@ -93,6 +127,18 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:24px}
     <button class="btn" id="recGo">Analyze</button><span class="busy" id="recBusy">Analyzing…</span>
   </div></div>
   <div id="recOut"></div>
+</section>
+
+<!-- Fault viewer (F1 of the fault analysis plan; lives beside Fault records until proven) -->
+<section id="viewer">
+  <h2>Fault viewer</h2>
+  <p class="lead">Choose the .cfg and .dat of one COMTRADE record (add the .hdr for trigger details). Zoom, place two cursors, read phasors and sequence components.</p>
+  <div class="card"><div class="row">
+    <label class="f">Record files<input type="file" id="vFiles" multiple accept=".cfg,.dat,.hdr,.inf,.CFG,.DAT,.HDR,.INF"></label>
+    <label class="f">Device settings, optional (TEA-X: 87T characteristic and the settings of the functions that picked up)<input type="file" id="vTeax" accept=".teax,.TEAX"></label>
+    <button class="btn" id="vGo">Open</button><span class="busy" id="vBusy">Reading…</span>
+  </div></div>
+  <div id="vOut"></div>
 </section>
 
 <!-- Project archive -->
@@ -416,5 +462,6 @@ function alertBox(row,msg){ row.querySelector(".st").innerHTML=`<span class="tag
 
 fetch("/api/info").then(r=>r.json()).then(j=>$("#foot").textContent=`Relay Engineering Toolkit ${j.version} · runs locally on this computer`);
 </script>
+<script src="/viewer.js"></script>
 </body>
 </html>

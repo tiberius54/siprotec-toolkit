@@ -25,7 +25,9 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from siprotec_toolkit import __version__
 from siprotec_toolkit.capture import steplog
+from siprotec_toolkit.core import diff87t as d87
 from siprotec_toolkit.core import fault_analysis as fa
+from siprotec_toolkit.core import fault_summary as fsum
 from siprotec_toolkit.core import record_health as rh
 from siprotec_toolkit.core import scl_checks as sc
 from siprotec_toolkit.core import settings_diff as sd
@@ -34,6 +36,14 @@ from siprotec_toolkit.formats.teax_write import edit_file
 
 MAX_BODY = 200 * 1024 * 1024
 WAVE_POINTS = 1200
+VIEWER_POINTS = 60000  # above this the viewer gets every k-th sample
+
+
+def _sig(v: float | None, digits: int = 6) -> float | None:
+    """Round to significant digits to keep the JSON small; NaN/inf/None become None."""
+    if v is None or not math.isfinite(v):
+        return None
+    return float(f"{v:.{digits}g}")
 
 
 def _clean(obj):
@@ -53,6 +63,12 @@ class Workspace:
     def __init__(self) -> None:
         self.dir = Path(tempfile.mkdtemp(prefix="siprotec-ui-"))
         self.archives: dict[str, Path] = {}  # opened .dz5 files, read in place, never written
+        self.records: dict[str, comtrade.Record] = {}  # viewer records by id
+
+    def record(self, rid: str) -> comtrade.Record:
+        if rid not in self.records:
+            raise ValueError("record not open any more; open it again")
+        return self.records[rid]
 
     def save(self, f: dict, sub: str = "") -> Path:
         name = Path(f["name"]).name  # strip any path the browser sent
@@ -94,6 +110,160 @@ def _record_view(rec: comtrade.Record) -> dict:
         "phasors": [asdict(p) for p in fa.phasor_summary(rec, [c.name for c in phases])] if phases else [],
         "events": [asdict(e) for e in fa.sequence_of_events(rec)],
         "wave": {"t_ms": [(t - t0) * 1000 for t in times[::step]], "series": waves},
+    })
+
+
+def api_viewer(ws: Workspace, body: dict) -> dict:
+    """Everything the Fault viewer tab draws: samples, phasors and sequence
+    components per sample, and the binaries that change. All math is in
+    core.fault_analysis; the page only indexes and rotates for display."""
+    sub = f"view{len(list(ws.dir.glob('view*')))}"
+    paths = [ws.save(f, sub) for f in body["files"]]
+    cfg = next((p for p in paths if p.suffix.lower() == ".cfg"), None)
+    if not cfg:
+        raise ValueError("choose the .cfg and .dat files of a record (and the .hdr if you have it)")
+    rec = comtrade.load(cfg)
+    ws.records[sub] = rec
+    times = rec.times_s()
+    trig = fa.trigger_index(rec)
+    t0 = times[trig] if times else 0.0
+    step = max(1, -(-rec.n_samples // VIEWER_POINTS))
+    rate, line_f = rec.rates[0][0], rec.line_freq
+    n = fa.samples_per_cycle(rec)
+    cps = rec.line_freq / rec.rates[0][0]
+    health: dict[str, list[str]] = {}
+    for f in rh.check_record(rec):
+        health.setdefault(f.channel, []).append(f.rule)
+
+    series: dict[str, list[complex | None]] = {}
+    channels = []
+    for c in rec.analogs:
+        head, _, tail = c.name.rpartition(":")
+        ok = c.scaling_is_finite
+        v = c.values()
+        ph = fa.phasor_series(v, n, cps) if ok else [None] * len(v)
+        series[c.name] = ph
+        ratio = c.primary / c.secondary if c.secondary else 1.0
+        channels.append({
+            "name": c.name, "group": head or c.name, "label": tail or c.name, "unit": c.unit, "ps": c.ps,
+            "to_primary": ratio if c.ps == "S" else 1.0, "to_secondary": 1.0 / ratio if c.ps == "P" and ratio else 1.0,
+            "ok": ok, "health": health.get(c.name, []),
+            "y": [_sig(x) for x in v[::step]] if ok else [],
+            "re": [_sig(z.real) if z is not None else None for z in ph[::step]] if ok else [],
+            "im": [_sig(z.imag) if z is not None else None for z in ph[::step]] if ok else [],
+        })
+    sets = []
+    for ps in fa.phase_sets(rec):
+        a, b, c = (series[x] for x in ps.channels)
+        seq: dict[str, list] = {k: [] for k in ("re0", "im0", "re1", "im1", "re2", "im2")}
+        for k in range(0, rec.n_samples, step):
+            if a[k] is None or b[k] is None or c[k] is None:
+                for lst in seq.values():
+                    lst.append(None)
+                continue
+            for i, z in enumerate(fa.symmetrical(a[k], b[k], c[k])):
+                seq[f"re{i}"].append(_sig(z.real))
+                seq[f"im{i}"].append(_sig(z.imag))
+        sets.append({"group": ps.group, "kind": ps.kind, "channels": list(ps.channels), **seq})
+    # 2nd and 5th harmonic, % of fundamental, for every phase current (floor: 5 % of CT rating)
+    harmonics = []
+    by_name = {c.name: c for c in rec.analogs}
+    for ps in fa.phase_sets(rec):
+        if ps.kind != "I":
+            continue
+        for order in (2, 5):
+            for name in ps.channels:
+                c = by_name[name]
+                if not c.scaling_is_finite:
+                    continue
+                floor = 0.05 * (c.secondary if c.ps == "S" else c.primary)
+                r = fsum.harmonic_ratio_series(c.values(), rate, line_f, order, floor)
+                harmonics.append({"group": f"{ps.group}: {order}{'nd' if order == 2 else 'th'} harmonic",
+                                  "label": name.rpartition(":")[2], "order": order, "source": name,
+                                  "y": [_sig(x * 100, 4) if x is not None else None for x in r[::step]]})
+    summ = fsum.summarize(rec)
+    summary = asdict(summ)
+    summary["sentence"] = summ.sentence()
+    return _clean({
+        "rec": sub, "summary": summary, "harmonics": harmonics,
+        "station": rec.station, "device": rec.device_id, "start": str(rec.start), "header": rec.header,
+        "samples": rec.n_samples, "rate_hz": rec.rates[0][0], "line_hz": rec.line_freq, "step": step,
+        "digitals": len(rec.digitals),
+        "t_ms": [round((t - t0) * 1000, 4) for t in times[::step]],
+        "channels": channels, "sets": sets,
+        "binaries": [asdict(b) for b in fa.binary_traces(rec)],
+    })
+
+
+def api_viewer_spectrum(ws: Workspace, body: dict) -> dict:
+    """Harmonics 0-15 of one channel in the window ending at a sample (sample = full-resolution index)."""
+    rec = ws.record(body["rec"])
+    c = next(x for x in rec.analogs if x.name == body["channel"])
+    end = min(max(int(body["index"]) + 1, 1), rec.n_samples)
+    rate, f = rec.rates[0][0], rec.line_freq
+    sp = fsum.spectrum(c.values(), end, rate, f, 15)
+    ratio = c.primary / c.secondary if c.ps == "S" and body.get("primary", True) else (
+        c.secondary / c.primary if c.ps == "P" and not body.get("primary", True) else 1.0)
+    fund = sp[1] if len(sp) > 1 else math.nan
+    floor = 0.05 * (c.secondary if c.ps == "S" else c.primary) if c.unit == "A" else 0.0
+    ok = math.isfinite(fund) and fund > max(floor, 1e-12)
+    return _clean({"channel": c.name, "unit": c.unit, "window_samples": fsum.harmonic_window(rate, f),
+                   "rms": [x * ratio for x in sp], "pct": [100 * x / fund if ok else math.nan for x in sp],
+                   "too_small": not ok})
+
+
+def api_viewer_teax(ws: Workspace, body: dict) -> dict:
+    """Transformer sides, 87T characteristic and the settings of the recorded functions, from a TEA-X."""
+    rec = ws.record(body["rec"])
+    doc = teax.load(ws.save(body["file"], body["rec"] + "_teax"))
+    out: dict = {"name": body["file"]["name"], "sides": [], "characteristic": None, "notes": []}
+    for fg in d87.transformer_sides(doc):
+        try:
+            sd_ = d87.side_from_teax(doc, fg, "")
+            out["sides"].append({"name": fg, "rated_current": sd_.rated_current, "vector_group": sd_.vector_group,
+                                 "eliminate_i0": sd_.eliminate_i0})
+        except (KeyError, ValueError) as e:
+            out["notes"].append(f"{fg}: {e}")
+    try:
+        out["characteristic"] = asdict(d87.characteristic_from_teax(doc))
+    except (KeyError, ValueError):
+        pass
+    summ = fsum.summarize(rec)
+    fns = list(dict.fromkeys(summ.functions_operated + summ.functions_picked_up))
+    out["settings"] = fsum.settings_for_functions(doc, fns)
+    return _clean(out)
+
+
+def api_viewer_diff87t(ws: Workspace, body: dict) -> dict:
+    """Computed Idiff/Irest per phase over the record, the characteristic, and the relay's own values."""
+    rec = ws.record(body["rec"])
+    sides = [d87.Side(s.get("name") or s["mp"], (f"{s['mp']}:I A", f"{s['mp']}:I B", f"{s['mp']}:I C"),
+                      float(s["rated_current"]), int(s["vector_group"]), bool(s["eliminate_i0"]))
+             for s in body["sides"]]
+    if len(sides) < 2:
+        raise ValueError("choose at least two sides")
+    char = d87.Characteristic(**{k: float(v) for k, v in body["char"].items()})
+    step = max(1, -(-rec.n_samples // 4000))
+    pts = d87.evaluate(rec, sides, step=step)
+    irest_max = max([max(p.irest) for p in pts] + [char.intersection2 * 1.3])
+    relay = {}
+    times = rec.times_s()
+    t0 = times[fa.trigger_index(rec)]
+    for c in rec.analogs:
+        low = c.name.lower()
+        for key, tag in (("idiff", "i diff."), ("irest", "i restr.")):
+            if tag in low and low[-1] in "abc" and low.rstrip("abc").endswith("phs "):
+                relay.setdefault(key, {})["ABC".index(low[-1].upper())] = (c.name, c.values() if c.scaling_is_finite else None)
+    idx = [min(max(int(round((t / 1000 + t0) * rec.rates[0][0])), 0), rec.n_samples - 1) for t in (p.t_ms for p in pts)]
+    relay_out = {k: [{"channel": v[i][0], "y": [_sig(v[i][1][j]) for j in idx] if v[i][1] else None} if i in v else None
+                     for i in range(3)] for k, v in relay.items()}
+    return _clean({
+        "t_ms": [p.t_ms for p in pts],
+        "idiff": [[_sig(p.idiff[i], 5) for p in pts] for i in range(3)],
+        "irest": [[_sig(p.irest[i], 5) for p in pts] for i in range(3)],
+        "curve": d87.characteristic_curve(char, irest_max * 1.1),
+        "characteristic": asdict(char), "relay": relay_out,
+        "summary": asdict(d87.summarize("record", pts, char)),
     })
 
 
@@ -273,7 +443,9 @@ def api_review_save(roots: dict[str, Path | None], body: dict) -> dict:
     return {"saved": n, "reviewed": len(review)}
 
 
-ROUTES = {"/api/record": api_record, "/api/diff": api_diff, "/api/find": api_find,
+ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer,
+          "/api/viewer/spectrum": api_viewer_spectrum, "/api/viewer/teax": api_viewer_teax,
+          "/api/viewer/diff87t": api_viewer_diff87t, "/api/diff": api_diff, "/api/find": api_find,
           "/api/edit": api_edit, "/api/scl": api_scl, "/api/dz5/open": api_dz5_open,
           "/api/dz5/record": api_dz5_record, "/api/dz5/station": api_dz5_station}
 
@@ -281,6 +453,7 @@ ROUTES = {"/api/record": api_record, "/api/diff": api_diff, "/api/find": api_fin
 def make_handler(ws: Workspace, sessions_root: Path, guides_root: Path | None = None):
     roots = {"recorded": sessions_root, "derived": guides_root}
     page = resources.files("siprotec_toolkit.ui").joinpath("index.html").read_bytes()
+    viewer_js = resources.files("siprotec_toolkit.ui").joinpath("viewer.js").read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = f"siprotec-ui/{__version__}"
@@ -303,6 +476,8 @@ def make_handler(ws: Workspace, sessions_root: Path, guides_root: Path | None = 
             path = urlparse(self.path).path
             if path in ("/", "/index.html"):
                 return self._send(200, page, "text/html; charset=utf-8")
+            if path == "/viewer.js":
+                return self._send(200, viewer_js, "text/javascript; charset=utf-8")
             if path == "/api/info":
                 return self._json(200, {"version": __version__})
             if path == "/api/sessions":
