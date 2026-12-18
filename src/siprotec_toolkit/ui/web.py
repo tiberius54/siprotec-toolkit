@@ -13,6 +13,7 @@ import argparse
 import base64
 import json
 import math
+import re
 import shutil
 import tempfile
 import threading
@@ -35,7 +36,9 @@ from siprotec_toolkit.core import record_health as rh
 from siprotec_toolkit.core import scl_checks as sc
 from siprotec_toolkit.core import settings_diff as sd
 from siprotec_toolkit.formats import comtrade, dz5, scl, teax
+from siprotec_toolkit.formats import comtrade_write as cw
 from siprotec_toolkit.formats.teax_write import edit_file
+from siprotec_toolkit.generators import fault_report as fr
 
 MAX_BODY = 200 * 1024 * 1024
 WAVE_POINTS = 1200
@@ -67,6 +70,7 @@ class Workspace:
         self.dir = Path(tempfile.mkdtemp(prefix="siprotec-ui-"))
         self.archives: dict[str, Path] = {}  # opened .dz5 files, read in place, never written
         self.records: dict[str, comtrade.Record] = {}  # viewer records by id
+        self.teax: dict[str, object] = {}  # TEA-X loaded for a viewer record, by record id
 
     def record(self, rid: str) -> comtrade.Record:
         if rid not in self.records:
@@ -357,6 +361,7 @@ def api_viewer_teax(ws: Workspace, body: dict) -> dict:
     """Transformer sides, 87T characteristic and the settings of the recorded functions, from a TEA-X."""
     rec = ws.record(body["rec"])
     doc = teax.load(ws.save(body["file"], body["rec"] + "_teax"))
+    ws.teax[body["rec"]] = doc
     out: dict = {"name": body["file"]["name"], "sides": [], "characteristic": None, "notes": []}
     for fg in d87.transformer_sides(doc):
         try:
@@ -406,6 +411,51 @@ def api_viewer_diff87t(ws: Workspace, body: dict) -> dict:
         "characteristic": asdict(char), "relay": relay_out,
         "summary": asdict(d87.summarize("record", pts, char)),
     })
+
+
+def _opt_ms(body: dict, key: str) -> float | None:
+    v = body.get(key)
+    return None if v in (None, "") else float(v)
+
+
+def _safe_name(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", text).strip("_") or "record"
+
+
+def api_viewer_report(ws: Workspace, body: dict) -> dict:
+    """The one-page fault report (HTML that prints to PDF) of an open record."""
+    rec = ws.record(body["rec"])
+    d87_in = None
+    if body.get("sides") and body.get("char"):
+        sides = [d87.Side(s.get("name") or s["mp"], (f"{s['mp']}:I A", f"{s['mp']}:I B", f"{s['mp']}:I C"),
+                          float(s["rated_current"]), int(s["vector_group"]), bool(s["eliminate_i0"]))
+                 for s in body["sides"]]
+        if len(sides) >= 2:
+            d87_in = (sides, d87.Characteristic(**{k: float(v) for k, v in body["char"].items()}))
+    scrub = [x for x in body.get("scrub") or [] if str(x).strip()]
+    opts = fr.ReportOptions(
+        title=body.get("title") or None, from_ms=_opt_ms(body, "from_ms"), to_ms=_opt_ms(body, "to_ms"),
+        at_ms=_opt_ms(body, "at_ms"), primary=bool(body.get("primary", True)), scrub=scrub,
+        teax_doc=ws.teax.get(body["rec"]) if body.get("settings", True) else None, d87=d87_in,
+        analyst_notes=str(body.get("notes") or ""), source=str(body.get("name") or ""))
+    page = fr.build(rec, opts)
+    base = "fault_report" if scrub else _safe_name(f"fault_report_{body.get('name') or rec.device_id}")
+    return {"filename": base + ".html", "html": page}
+
+
+def api_viewer_export(ws: Workspace, body: dict) -> dict:
+    """CSV, or a new COMTRADE pair, of the chosen channels and time window. Source files are not touched."""
+    rec = ws.record(body["rec"])
+    chans = body.get("channels") or None
+    lo, hi = _opt_ms(body, "from_ms"), _opt_ms(body, "to_ms")
+    base = _safe_name(str(body.get("name") or rec.device_id or "record"))
+    if body.get("format") == "comtrade":
+        station = body.get("station")
+        device = body.get("device")
+        cfg, dat = cw.to_comtrade(rec, chans, lo, hi, station=station or None, device=device or None)
+        return {"files": [{"name": base + "_export.cfg", "text": cfg}, {"name": base + "_export.dat", "text": dat}]}
+    text = cw.to_csv(rec, chans, lo, hi, primary=bool(body.get("primary", True)))
+    return {"files": [{"name": base + ".csv", "text": text}]}
 
 
 def api_diff(ws: Workspace, body: dict) -> dict:
@@ -588,7 +638,8 @@ ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer,
           "/api/viewer/spectrum": api_viewer_spectrum, "/api/viewer/teax": api_viewer_teax,
           "/api/viewer/diff87t": api_viewer_diff87t, "/api/viewer/dz5": api_viewer_dz5,
           "/api/viewer/history_open": api_viewer_history_open, "/api/viewer/overlay": api_viewer_overlay,
-          "/api/viewer/calc": api_viewer_calc, "/api/history": api_history, "/api/diff": api_diff, "/api/find": api_find,
+          "/api/viewer/calc": api_viewer_calc, "/api/viewer/report": api_viewer_report,
+          "/api/viewer/export": api_viewer_export, "/api/history": api_history, "/api/diff": api_diff, "/api/find": api_find,
           "/api/edit": api_edit, "/api/scl": api_scl, "/api/dz5/open": api_dz5_open,
           "/api/dz5/record": api_dz5_record, "/api/dz5/station": api_dz5_station}
 

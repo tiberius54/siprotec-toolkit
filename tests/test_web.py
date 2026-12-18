@@ -232,3 +232,22 @@ def test_viewer_f3_endpoints(ws, tmp_path):
     assert v["name"] == "b"
     with pytest.raises(ValueError):
         web.api_viewer_history_open(ws, {"hist": h["rows"][1]["open"]["hist"], "cfg": "../../etc/passwd"})
+
+
+def test_viewer_report_and_export(ws, tmp_path):
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from recgen import sine, write
+
+    an = {f"CT X:I {p}": ("A", sine(800, 100, d)) for p, d in zip("ABC", (0, -120, 120))}
+    p = write(tmp_path / "rep.cfg", an, {})
+    j = web.api_viewer(ws, {"files": [up(p), up(p.with_suffix(".dat"))]})
+    r = web.api_viewer_report(ws, {"rec": j["rec"], "name": j["name"], "title": "T", "scrub": ["LAB", "DEV1"]})
+    assert r["filename"] == "fault_report.html" and "<svg" in r["html"] and "DEV1" not in r["html"]
+    e = web.api_viewer_export(ws, {"rec": j["rec"], "name": "rep", "format": "csv", "channels": ["CT X:I A"],
+                                   "from_ms": 0, "to_ms": 1})
+    assert e["files"][0]["name"] == "rep.csv" and e["files"][0]["text"].count("\n") == 4
+    e = web.api_viewer_export(ws, {"rec": j["rec"], "name": "rep", "format": "comtrade", "station": "S"})
+    assert [f["name"] for f in e["files"]] == ["rep_export.cfg", "rep_export.dat"]
+    assert e["files"][0]["text"].startswith("S,DEV1,1999")
