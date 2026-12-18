@@ -713,11 +713,17 @@ def _added_signal_steps(dev: Device, base: Device | None) -> list[_Step]:
             (f"Project tree > {dev.name} > Information routing: drag the signal from Libraries > Global DIGSI 5 "
              "Library > Types > User-defined functions > User-defined signals onto the block; right-click a signal "
              "> Delete to remove it"),
-            [{"param": f"{p}: add {x.name}", "from": None, "to": f"{x.kind}, IEC 61850 name {x.internal}"}
+            [{"param": f"{p}: add {x.name}", "from": None,
+              "to": f"{x.kind}, IEC 61850 name {x.internal}" + (", control model direct w. normal secur."
+                                                                 if x.kind.endswith("(SPC)") else "")}
              for p, x in sigs] +
             [{"param": f"{p}: delete {n}", "from": n, "to": "right-click > Delete > Yes"} for p, n in gone],
             why="Signals the template has no function for, for example a SCADA on/off switch, are user-defined "
                 "signals in an existing block.",
+            notes=(("A deleted signal may still feed a CFC chart of the same name under Charts; delete that chart "
+                    "too, or the consistency check reports a chart input without a signal. ") if gone else "") +
+                  "The library item names for controllable signals are given by data-object type; pick the item "
+                  "whose name ends in the type shown.",
             topic="user-defined signal single-point controllable", manual="digsi",
         ))
     return out
@@ -737,7 +743,7 @@ def _external_signal_steps(dev: Device, base: Device | None) -> list[_Step]:
     out = []
     for ln, xs in by_ln.items():
         out.append(_Step(
-            STAGES[2], f"Add the external GOOSE receive signals to {ln}",
+            STAGES[2], f"Add the external GOOSE receive signals to the circuit breaker ({ln.split('/')[-1]})",
             (f"Project tree > {dev.name} > Information routing > {_breaker_path(dev)}: right-click Circuit break. > "
              "Add new signal > tab External; then Properties > Details > 'IEC 61850 name:'"),
             [{"param": f"External signal {x.name}", "from": None,
@@ -801,7 +807,7 @@ def _cleanup_steps(dev: Device, base: Device | None) -> list[_Step]:
     return [_Step(
         STAGES[2], "Clean up the charts and display pages after deleting the switches",
         f"Project tree > {dev.name} > Charts > Interlocking (right-click > Delete), then open "
-        f"{dev.name} > Display pages > Bay1 once and save",
+        f"{dev.name} > Display pages once (only the pages that stay) and save",
         [{"param": "Deleted groups", "from": None, "to": ", ".join(gone)},
          {"param": "Inconsistencies window", "from": None, "to": "empty"}],
         why="The template's interlocking chart and display page still point at the deleted switches; DIGSI "
@@ -1064,7 +1070,7 @@ def derive(
         if baseline_dev is not None:
             rid = _route_identity(r, dev)
             prefix = _first_instance(" > ".join(rid[0].split(" > ")[:2]))
-            if prefix not in base_prefixes:
+            if prefix not in base_prefixes and r.target not in _IO_NAMES:
                 continue  # function added in this project: DIGSI routes its signals by default
             if rid not in base_routes and (_first_instance(rid[0]), rid[1], rid[2]) not in base_routes:
                 by_target[r.target].append(r)
