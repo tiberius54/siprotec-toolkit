@@ -4,7 +4,10 @@
 
 Serves one page on http://127.0.0.1:<port> (loopback only). Files chosen in
 the browser are sent to this process, processed with the toolkit and kept in
-a temporary folder that is deleted on exit. Nothing here talks to a relay.
+a temporary folder that is deleted on exit. Nothing here writes to a relay.
+The only live connection is the MMS tab: a read-only MMS client (see
+siprotec_toolkit.mms) that connects only when the page sends the device
+address with an explicit confirmation.
 """
 
 from __future__ import annotations
@@ -27,6 +30,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 from siprotec_toolkit import __version__
 from siprotec_toolkit.capture import steplog
 from siprotec_toolkit.core import calc
+from siprotec_toolkit.core import capture_checks as capc
+from siprotec_toolkit.core import mms_compare
 from siprotec_toolkit.core import diff87t as d87
 from siprotec_toolkit.core import fault_analysis as fa
 from siprotec_toolkit.core import fault_summary as fsum
@@ -39,6 +44,9 @@ from siprotec_toolkit.formats import comtrade, dz5, scl, teax
 from siprotec_toolkit.formats import comtrade_write as cw
 from siprotec_toolkit.formats.teax_write import edit_file
 from siprotec_toolkit.generators import fault_report as fr
+from siprotec_toolkit.mms import browse as mms_browse
+from siprotec_toolkit.mms.client import Connection as MmsConnection
+from siprotec_toolkit.mms.trace import Trace as MmsTrace
 
 MAX_BODY = 200 * 1024 * 1024
 WAVE_POINTS = 1200
@@ -71,6 +79,7 @@ class Workspace:
         self.archives: dict[str, Path] = {}  # opened .dz5 files, read in place, never written
         self.records: dict[str, comtrade.Record] = {}  # viewer records by id
         self.teax: dict[str, object] = {}  # TEA-X loaded for a viewer record, by record id
+        self.mms: dict[str, dict] = {}  # MMS surveys by id: snapshot and trace
 
     def record(self, rid: str) -> comtrade.Record:
         if rid not in self.records:
@@ -554,6 +563,116 @@ def api_dz5_station(ws: Workspace, body: dict) -> dict:
     return _scl_view(out)
 
 
+# ---------- Network capture (pcap/pcapng), read only ----------
+
+def api_capture(ws: Workspace, body: dict) -> dict:
+    if body.get("path"):
+        p = Path(str(body["path"]).strip().strip('"')).expanduser()
+        if p.suffix.lower() not in (".pcap", ".pcapng", ".cap") or not p.is_file():
+            raise ValueError(f"not a .pcap or .pcapng file: {p}")
+    else:
+        p = ws.save(body["file"], "capture")
+    scd = ws.save(body["scd"], "capture_scd") if body.get("scd") else None
+    link = float(body.get("link_mbps") or 100)
+    return _clean(capc.analyze(p, scd, link_mbps=link))
+
+
+# ---------- Live MMS (read only) ----------
+
+_HOST = re.compile(r"^[A-Za-z0-9.\-:]{1,253}$")
+
+
+def _survey_view(sid: str, entry: dict) -> dict:
+    snap = entry["snapshot"]
+    doms = []
+    for d in snap.get("domains", []):
+        doms.append({"name": d["name"], "variables": len(d.get("variables", [])), "lns": d.get("lns", {}),
+                     "datasets": d.get("datasets", {}), "control_blocks": d.get("control_blocks", []),
+                     "supervision": d.get("supervision", []), "quality": d.get("quality", [])[:200],
+                     "quality_bad": len(d.get("quality", [])), "quality_checked": d.get("quality_checked", 0)})
+    out = {"id": sid, "host": snap.get("host"), "port": snap.get("port"), "identify": snap.get("identify", {}),
+           "duration_s": round(snap.get("finished", 0) - snap.get("started", 0), 2), "requests": snap.get("requests"),
+           "server_max_pdu": snap.get("server_max_pdu"), "time": snap.get("time"), "errors": snap.get("errors", []),
+           "domains": doms, "has_trace": entry.get("trace") is not None}
+    if entry.get("compare"):
+        out["compare"] = entry["compare"]
+    return _clean(out)
+
+
+def api_mms_survey(ws: Workspace, body: dict) -> dict:
+    """Connect to one device, read it (no writes of any kind), disconnect."""
+    if body.get("confirm") is not True:
+        raise ValueError("tick the confirmation first: this reads a live device over MMS")
+    host = str(body.get("host", "")).strip()
+    if not _HOST.match(host):
+        raise ValueError("enter the device's IP address")
+    port = int(body.get("port") or 102)
+    opt = mms_browse.Options(quality=bool(body.get("quality", True)),
+                             domains=[x.strip() for x in str(body.get("domains") or "").split(",") if x.strip()])
+    trace = MmsTrace()
+    with MmsConnection(host, port, timeout=float(body.get("timeout") or 10), trace=trace) as c:
+        snap = mms_browse.survey(c, opt)
+    sid = str(len(ws.mms))
+    ws.mms[sid] = {"snapshot": snap, "trace": trace}
+    if body.get("scd"):
+        ws.mms[sid]["compare"] = mms_compare.compare(snap, ws.save(body["scd"], f"mms_scd_{sid}"),
+                                                     body.get("ied") or None)
+    return _survey_view(sid, ws.mms[sid])
+
+
+def api_mms_open(ws: Workspace, body: dict) -> dict:
+    """Open a saved survey (JSON from the Download button) for review and SCD comparison."""
+    snap = json.loads(base64.b64decode(body["file"]["b64"]))
+    if "domains" not in snap:
+        raise ValueError("not a saved MMS survey")
+    sid = str(len(ws.mms))
+    ws.mms[sid] = {"snapshot": snap, "trace": None}
+    if body.get("scd"):
+        ws.mms[sid]["compare"] = mms_compare.compare(snap, ws.save(body["scd"], f"mms_scd_{sid}"),
+                                                     body.get("ied") or None)
+    return _survey_view(sid, ws.mms[sid])
+
+
+def api_mms_compare(ws: Workspace, body: dict) -> dict:
+    entry = ws.mms.get(str(body["id"]))
+    if not entry:
+        raise ValueError("read the device again")
+    entry["compare"] = mms_compare.compare(entry["snapshot"], ws.save(body["scd"], f"mms_scd_{body['id']}"),
+                                           body.get("ied") or None)
+    return _survey_view(str(body["id"]), entry)
+
+
+def api_mms_names(ws: Workspace, body: dict) -> dict:
+    entry = ws.mms.get(str(body["id"]))
+    if not entry:
+        raise ValueError("read the device again")
+    dom = next((d for d in entry["snapshot"]["domains"] if d["name"] == body["domain"]), None)
+    if dom is None:
+        raise ValueError("unknown logical device")
+    text = str(body.get("filter") or "").lower()
+    names = [n for n in dom.get("variables", []) if text in n.lower()]
+    return {"domain": dom["name"], "total": len(names), "names": names[:2000]}
+
+
+def api_mms_download(ws: Workspace, body: dict) -> dict:
+    sid = str(body["id"])
+    entry = ws.mms.get(sid)
+    if not entry:
+        raise ValueError("read the device again")
+    host = _safe_name(str(entry["snapshot"].get("host", "device")))
+    what = body.get("what")
+    if what == "snapshot":
+        return {"name": f"mms_{host}.json", "b64": base64.b64encode(json.dumps(entry["snapshot"], indent=1).encode()).decode()}
+    if entry.get("trace") is None:
+        raise ValueError("no trace for a survey opened from a file")
+    out = ws.dir / f"mms_trace_{sid}.pcap"
+    if what == "trace_json":
+        entry["trace"].save_json(out.with_suffix(".json"))
+        return {"name": f"mms_trace_{host}.json", "b64": base64.b64encode(out.with_suffix(".json").read_bytes()).decode()}
+    entry["trace"].save_pcap(out)
+    return {"name": f"mms_trace_{host}.pcap", "b64": base64.b64encode(out.read_bytes()).decode()}
+
+
 def api_sessions(root: Path, guides_root: Path | None = None) -> dict:
     """Recorded sessions (root) and derived guides (guides_root). key = "<kind>/<folder>"."""
     out = []
@@ -641,7 +760,10 @@ ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer,
           "/api/viewer/calc": api_viewer_calc, "/api/viewer/report": api_viewer_report,
           "/api/viewer/export": api_viewer_export, "/api/history": api_history, "/api/diff": api_diff, "/api/find": api_find,
           "/api/edit": api_edit, "/api/scl": api_scl, "/api/dz5/open": api_dz5_open,
-          "/api/dz5/record": api_dz5_record, "/api/dz5/station": api_dz5_station}
+          "/api/dz5/record": api_dz5_record, "/api/dz5/station": api_dz5_station,
+          "/api/capture": api_capture, "/api/mms/survey": api_mms_survey, "/api/mms/open": api_mms_open,
+          "/api/mms/compare": api_mms_compare, "/api/mms/names": api_mms_names,
+          "/api/mms/download": api_mms_download}
 
 
 def make_handler(ws: Workspace, sessions_root: Path, guides_root: Path | None = None):

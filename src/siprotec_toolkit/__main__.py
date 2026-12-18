@@ -14,6 +14,13 @@
   diff87t <file.teax> <file.cfg> [...] --sides "MV side=CT 52T,LV side=CT XFMR"
                               independent 87T Idiff/Irest from sampled currents and the settings
   apply-review <guide-dir> [...]             apply review.json corrections, keep screenshots, rebuild
+  capture <file.pcapng> [--scd station.scd] [--link 100] [--json out.json]
+                              GOOSE/SV/PTP/MMS in a network capture: losses, timing, sync,
+                              bandwidth per VLAN, and every stream against the SCD
+  mms <device-ip> [--port 102] [--scd station.scd] [--ied NAME] [--ld LD,...] [--no-quality]
+      [--json survey.json] [--trace trace.pcap]
+                              read-only MMS survey of one live IED (never writes), compared with the SCD
+  mms --open survey.json --scd station.scd    compare a saved survey offline
   manuals index <folder> [--db manuals.db]    index the manual PDFs page by page
   manuals search <words> [--db manuals.db]    pages that mention all the words
 """
@@ -217,8 +224,101 @@ def cmd_apply_review(dirs: list[str]) -> None:
             print(f"  step {s['n']} flagged as wrong: {s['action']} -- {s['comment']}")
 
 
+def _opts(argv: list[str], flags: set[str]) -> tuple[list[str], dict[str, str]]:
+    pos, opts, i = [], {}, 0
+    while i < len(argv):
+        a = argv[i]
+        if a in flags:
+            opts[a] = "1"
+        elif a.startswith("--") and i + 1 < len(argv):
+            opts[a] = argv[i + 1]
+            i += 1
+        else:
+            pos.append(a)
+        i += 1
+    return pos, opts
+
+
+def _print_findings(findings: list[dict]) -> None:
+    for f in findings:
+        at = f" at {f['t']:.3f} s" if f.get("t") is not None else ""
+        print(f"  [{f['severity']}] {f['area']}: {f['where']}{at}: {f['detail']}")
+        for x in f.get("examples", [])[:5]:
+            print(f"      {x}")
+
+
+def cmd_capture(argv: list[str]) -> int:
+    import json
+
+    from siprotec_toolkit.core import capture_checks as cc
+
+    pos, o = _opts(argv, set())
+    r = cc.analyze(pos[0], o.get("--scd"), link_mbps=float(o.get("--link", 100)))
+    print(f"{r['file']}: {r['frames']} frames in {r['duration_s']:.2f} s, {r['total_mbps']:.2f} Mbit/s average, "
+          f"SV {r['sv_mbps']:.2f} Mbit/s ({r['sv_mbps'] / r['link_mbps']:.0%} of {r['link_mbps']:g} Mbit/s)")
+    for v in r["vlans"]:
+        print(f"  VLAN {v['vlan']:>8}: {v['avg_mbps']:8.2f} Mbit/s average, peak second {v['peak_mbps']:.2f}")
+    for s in r["sv"]:
+        print(f"  SV    {s['sv_id']:24s} {s['samples_per_s']:7.0f} samples/s  lost {s['lost_samples']}  "
+              f"smpSynch {s['smp_synch']}  confRev {s['conf_rev']}")
+    for g in r["goose"]:
+        print(f"  GOOSE {g['gocb_ref']:40s} {g['frames']} frames, {g['st_changes']} changes, lost {g['lost_frames']}")
+    for gm in r["ptp"]["grandmasters"]:
+        print(f"  PTP grandmaster {gm['gm_identity']} clockClass {gm['clock_class']}")
+    for m in r["mms"]:
+        print(f"  MMS {m['client']} -> {m['server']}: {m['requests']} reports {m['reports']}")
+    print(f"\nFindings: {r['counts']}")
+    _print_findings(r["findings"])
+    if o.get("--json"):
+        with open(o["--json"], "w", encoding="utf-8") as f:
+            json.dump(r, f, indent=1, default=str)
+    return 1 if r["counts"]["error"] else 0
+
+
+def cmd_mms(argv: list[str]) -> int:
+    import json
+
+    from siprotec_toolkit.core import mms_compare
+    from siprotec_toolkit.mms import browse
+    from siprotec_toolkit.mms.client import Connection
+    from siprotec_toolkit.mms.trace import Trace
+
+    pos, o = _opts(argv, {"--no-quality"})
+    if o.get("--open"):
+        with open(o["--open"], encoding="utf-8") as f:
+            snap = json.load(f)
+    else:
+        host = pos[0]
+        trace = Trace()
+        print(f"Reading {host} over MMS (read-only; uses one MMS client connection until done)")
+        opt = browse.Options(quality="--no-quality" not in o,
+                             domains=[x for x in o.get("--ld", "").split(",") if x])
+        with Connection(host, int(o.get("--port", 102)), trace=trace) as c:
+            snap = browse.survey(c, opt, progress=lambda m: print(f"  {m}"))
+        if o.get("--trace"):
+            trace.save_pcap(o["--trace"])
+        if o.get("--json"):
+            with open(o["--json"], "w", encoding="utf-8") as f:
+                json.dump(snap, f, indent=1, default=str)
+    idn = snap.get("identify", {})
+    print(f"{snap.get('host')}: {idn.get('vendor', '')} {idn.get('model', '')} {idn.get('revision', '')}")
+    for d in snap["domains"]:
+        print(f"  {d['name']}: {len(d['lns'])} nodes, {len(d['variables'])} names, {len(d['datasets'])} datasets, "
+              f"{len(d['control_blocks'])} control blocks, {len(d['quality'])} values not good")
+    if o.get("--scd"):
+        r = mms_compare.compare(snap, o["--scd"], o.get("--ied"))
+        print(f"\nAgainst {r['ied']} in the SCD: {r['counts']}")
+        _print_findings(r["findings"])
+        return 1 if r["counts"]["error"] else 0
+    return 0
+
+
 def main(argv: list[str]) -> int:
     argv = list(argv)
+    if argv[:1] == ["capture"] and len(argv) >= 2:
+        return cmd_capture(argv[1:])
+    if argv[:1] == ["mms"] and len(argv) >= 2:
+        return cmd_mms(argv[1:])
     if argv[:1] == ["apply-review"] and len(argv) >= 2:
         cmd_apply_review(argv[1:])
         return 0

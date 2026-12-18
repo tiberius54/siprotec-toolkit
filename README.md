@@ -49,7 +49,8 @@ views per channel layout), project archive
 (open a DIGSI .dz5 by path: devices, DIGSI history, fault records, IEC 61850
 station, all read without DIGSI), settings (compare,
 find), edit a copy (writes a new TEA-X, verified by diff), IEC 61850 station
-check, and recorded training guides. Run it from the repo folder so the
+check, network capture analysis, live MMS check (read-only), and recorded
+training guides. Run it from the repo folder so the
 Guides tab finds `sessions/`.
 
 ## Use
@@ -62,6 +63,31 @@ siprotec scl "IEC station 1.scd"                  # GOOSE/SV, subscriptions, che
 siprotec dz5 project.dz5                          # what a DIGSI archive holds
 siprotec dz5 project.dz5 --record 123             # analyse a record straight from the archive
 ```
+
+### Network capture and live MMS (IEC 61850 troubleshooting)
+
+```
+siprotec capture processbus.pcapng --scd station.scd --link 100
+siprotec mms 192.168.0.10 --scd station.scd --json survey.json --trace mms.pcap
+siprotec mms --open survey.json --scd station.scd
+```
+
+`capture` reads pcap/pcapng (802.1Q, PRP trailers, HSR tags) and checks
+GOOSE stNum/sqNum and timeAllowedToLive, SV smpCnt losses, smpSynch,
+grandmaster and confRev, PTP grandmasters, clock class and the capture
+clock's offset, MMS reports versus polling and any writes, and bandwidth per
+VLAN against the 60 % SV rule. With `--scd` every stream is checked against its
+control block (MAC, APPID, VLAN, priority, confRev, datSet, goID/svID, noASDU,
+optional fields).
+
+`mms` is a read-only MMS client: it can send only Identify, GetNameList,
+Read, GetVariableAccessAttributes and GetNamedVariableListAttributes (every
+outgoing PDU is checked before it reaches the socket). It never enables or
+reserves a report, never writes, never operates. It reads the data model,
+datasets, report/GOOSE/SV control blocks, Mod/Beh/Health, LPHD/LGOS/LSVS/LTMS,
+quality and time stamps, and compares them with the SCD. The session uses one
+of the device's MMS client connections (SIPROTEC 5: 6 per Ethernet module).
+The trace opens in Wireshark.
 
 ### DIGSI export and import without AI screen control (Windows)
 

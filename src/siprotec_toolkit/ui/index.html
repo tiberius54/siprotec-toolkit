@@ -13,14 +13,15 @@
 }
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.5 "Segoe UI",Arial,Helvetica,sans-serif;color:var(--text);background:var(--bg)}
-header{background:var(--ink);color:#fff;padding:0 32px;display:flex;align-items:center;gap:32px;height:64px}
+header{background:var(--ink);color:#fff;padding:0 24px;display:flex;align-items:center;gap:20px;height:64px}
+header h1{white-space:nowrap}
 header h1{font-size:18px;font-weight:600;margin:0;letter-spacing:.2px}
 header h1 span{color:var(--petrol)}
 nav{display:flex;gap:4px;height:100%}
-nav button{background:none;border:0;color:#c8c9d3;font:inherit;padding:0 16px;cursor:pointer;border-bottom:3px solid transparent}
+nav button{background:none;border:0;color:#c8c9d3;font:inherit;font-size:13px;white-space:nowrap;padding:0 10px;cursor:pointer;border-bottom:3px solid transparent}
 nav button:hover{color:#fff}
 nav button.on{color:#fff;border-bottom-color:var(--petrol)}
-.safety{margin-left:auto;font-size:12px;color:#9fe0e0;border:1px solid #2b6c74;padding:4px 10px;border-radius:2px}
+.safety{margin-left:auto;font-size:12px;white-space:nowrap;color:#9fe0e0;border:1px solid #2b6c74;padding:4px 10px;border-radius:2px}
 main{max-width:1200px;margin:0 auto;padding:28px 32px 64px}
 section{display:none} section.on{display:block}
 h2{font-size:22px;font-weight:600;margin:0 0 4px;color:var(--ink)}
@@ -64,6 +65,13 @@ tr:hover td{background:#fafafa}
 .tip b{color:var(--ink)}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media (max-width:900px){.split{grid-template-columns:1fr}header{padding:0 16px}main{padding:20px 16px}}
+.bars{display:grid;grid-template-columns:110px 1fr 150px;gap:6px 12px;align-items:center;font-size:13px}
+.bars .bar{position:relative;height:16px;background:#f2f3f5}
+.bars .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--petrol);border-radius:0 4px 4px 0}
+.bars .bar b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--warn)}
+.ev{max-height:220px;overflow:auto;font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap;color:var(--muted)}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.note{color:var(--muted);font-size:12px;margin:6px 0 0}
 footer{color:var(--muted);font-size:12px;text-align:center;padding:24px}
 /* Fault viewer */
 select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#fff;width:100%}
@@ -110,10 +118,12 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
     <button data-tab="archive">Project archive</button>
     <button data-tab="settings">Settings</button>
     <button data-tab="edit">Edit a copy</button>
-    <button data-tab="station">IEC 61850 station</button>
+    <button data-tab="station">IEC 61850</button>
+    <button data-tab="capture">Network capture</button>
+    <button data-tab="mms">MMS live</button>
     <button data-tab="guides">Guides</button>
   </nav>
-  <div class="safety">Offline files only · never loads to a relay</div>
+  <div class="safety" title="Never writes, operates or loads anything to a relay">Read-only</div>
 </header>
 
 <main>
@@ -223,6 +233,54 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
 </section>
 
 <!-- Guides -->
+<!-- Network capture -->
+<section id="capture">
+  <h2>Network capture analysis</h2>
+  <p class="lead">Open a Wireshark capture (.pcap or .pcapng) of the station or process bus. GOOSE, sampled values, PTP and MMS are decoded and checked; add the SCD to check every stream against the engineering.</p>
+  <div class="card">
+    <div class="row">
+      <label class="f">Path on this computer<input type="text" id="capPath" placeholder="C:\Users\...\processbus.pcapng"></label>
+      <label class="f" style="max-width:200px">Link speed<select id="capLink"><option value="100">100 Mbit/s</option><option value="1000">1 Gbit/s</option></select></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="f">or choose the capture file<input type="file" id="capFile" accept=".pcap,.pcapng,.cap"></label>
+      <label class="f">Station file, optional (SCD)<input type="file" id="capScd" accept=".scd,.SCD,.cid,.iid"></label>
+      <button class="btn" id="capGo">Analyze</button><span class="busy" id="capBusy">Reading the capture…</span>
+    </div>
+    <p class="note">For a full picture, capture on a mirror port that sees all VLANs. A capture taken on a PC that is not PTP-synchronised still shows losses, counters and bandwidth; its PTP offset column then only shows the PC clock's own error.</p>
+  </div>
+  <div id="capOut"></div>
+</section>
+
+<!-- MMS live, read-only -->
+<section id="mms">
+  <h2>MMS station check (live, read-only)</h2>
+  <p class="lead">Reads one IED over IEC 61850 MMS: its data model, datasets, report/GOOSE/SV control blocks, Mod/Beh/Health, GOOSE and SV supervision, quality and time sync. Add the SCD to compare the live device with the engineering.</p>
+  <div class="card">
+    <h3>Read a device</h3>
+    <div class="row">
+      <label class="f" style="max-width:240px">Device IP address<input type="text" id="mmsHost" placeholder="192.168.0.10"></label>
+      <label class="f" style="max-width:110px">Port<input type="text" id="mmsPort" value="102"></label>
+      <label class="f">Logical devices, optional (comma separated; empty = all)<input type="text" id="mmsLd" placeholder="e.g. PR01Application"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="f">Station file, optional (SCD)<input type="file" id="mmsScd" accept=".scd,.SCD,.cid,.iid"></label>
+      <label class="f" style="max-width:220px">IED name in the SCD, optional<input type="text" id="mmsIed" placeholder="found from the device"></label>
+    </div>
+    <div style="margin-top:12px" class="chk"><input type="checkbox" id="mmsQ" checked><label for="mmsQ">Scan the quality and time stamp of every status and measured value (more reads, still read-only)</label></div>
+    <div style="margin-top:8px" class="chk"><input type="checkbox" id="mmsOk"><label for="mmsOk">I want to read this device now. The toolkit only reads: it never writes, operates, enables reports or changes a setting. The session uses one of the device's MMS client connections (SIPROTEC 5: 6 per Ethernet module) until it finishes.</label></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="mmsGo">Read device</button><span class="busy" id="mmsBusy">Reading the device… this can take a minute on a large model</span></div>
+  </div>
+  <div class="card">
+    <h3>Open a saved survey</h3>
+    <div class="row">
+      <label class="f">Survey file (.json from Download survey)<input type="file" id="mmsSnap" accept=".json"></label>
+      <button class="btn ghost" id="mmsOpen">Open</button>
+    </div>
+  </div>
+  <div id="mmsOut"></div>
+</section>
+
 <section id="guides">
   <h2>Training guides</h2>
   <p class="lead">Guides derived from finished projects and sessions recorded with <span class="mono">siprotec-record</span>. Open a guide to read or print it; Review to check each step and its manual reference.</p>
@@ -421,6 +479,159 @@ $("#dzOut").addEventListener("click", async e=>{
   if (n){ const j=await api("/api/dz5/record",{id:dz.id,number:+n},$("#dzBusy")); host.innerHTML=`<h2 style="margin-top:8px">Record ${esc(n)}</h2><div></div>`; renderRecord(j, host.lastElementChild); }
   else { const j=await api("/api/dz5/station",{id:dz.id,scd},$("#dzBusy")); host.innerHTML=`<h2 style="margin-top:8px">${esc(scd)}</h2><div></div>`; renderStation(j, host.lastElementChild); }
   host.scrollIntoView({behavior:"smooth"});
+});
+
+// ---------- Network capture ----------
+const n0 = v => v===null||v===undefined ? "–" : Number(v).toLocaleString(undefined,{maximumFractionDigits:0});
+function findingsTable(fs){
+  if(!fs.length) return `<span class="tag ok">no findings</span>`;
+  return `<div style="max-height:520px;overflow:auto"><table><tr><th>Severity</th><th>Area</th><th>Where</th><th>Finding</th></tr>`+
+    fs.map(f=>`<tr><td>${sevTag(f.severity)}</td><td>${esc(f.area)}</td><td class="mono">${esc(f.where)}${f.t!==null&&f.t!==undefined?`<br>at ${fmt(f.t,3)} s`:""}</td><td>${esc(f.detail)}${f.examples&&f.examples.length?`<details><summary>${f.examples.length} example(s)</summary><div class="ev">${esc(f.examples.join("\n"))}</div></details>`:""}</td></tr>`).join("")+`</table></div>`;
+}
+function countsLine(c){ return `${c.error?`<span class="tag error">${c.error} error(s)</span> `:""}${c.warning?`<span class="tag warning">${c.warning} warning(s)</span> `:""}${c.info?`<span class="tag info">${c.info} note(s)</span>`:""}${!c.error&&!c.warning&&!c.info?`<span class="tag ok">no findings</span>`:""}`; }
+function events(ev){ return ev&&ev.length?`<details><summary>${ev.length} event(s)</summary><div class="ev">${esc(ev.map(e=>`${fmt(e[0],4)} s  ${e[1]}`).join("\n"))}</div></details>`:""; }
+function vlanBars(j){
+  const max=Math.max(j.link_mbps, ...j.vlans.map(v=>v.peak_mbps));
+  const lim=0.6*j.link_mbps;
+  return `<div class="bars">`+j.vlans.map(v=>{
+    const by=Object.entries(v.by_proto).sort((a,b)=>b[1]-a[1]).map(([k,m])=>`${k} ${fmt(m,2)}`).join(", ");
+    return `<div>VLAN ${esc(v.vlan)}</div><div class="bar" title="${esc(`average ${fmt(v.avg_mbps,2)} Mbit/s, peak second ${fmt(v.peak_mbps,2)} Mbit/s · ${by}`)}"><i style="width:${(100*v.avg_mbps/max).toFixed(2)}%"></i><b style="left:${(100*lim/max).toFixed(2)}%" title="60 % of the link"></b></div><div class="num">${fmt(v.avg_mbps,2)} Mbit/s <span style="color:var(--muted)">(${fmt(100*v.peak_mbps/j.link_mbps,0)} % peak)</span></div>`;
+  }).join("")+`</div><p class="note">Bar: average Mbit/s per VLAN. Orange mark: 60 % of a ${fmt(j.link_mbps,0)} Mbit/s link, the share Siemens advises as the limit for sampled values (TG 109974719). Hover a bar for the split by protocol.</p>`;
+}
+function offsetChart(series){
+  if(!series||series.length<2) return "";
+  const W=760,H=200,L=60,R=12,T=10,B=28;
+  const xs=series.map(p=>p[0]), ys=series.map(p=>p[1]);
+  const x0=Math.min(...xs), x1=Math.max(...xs); let y0=Math.min(...ys), y1=Math.max(...ys); if(y1-y0<1){y0-=0.5;y1+=0.5;}
+  const X=v=>L+(v-x0)/(x1-x0||1)*(W-L-R), Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
+  const ty=niceTicks(y0,y1,4), tx=niceTicks(x0,x1,6);
+  const path=series.map((p,i)=>`${i?"L":"M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+  return `<div class="chart" id="ptpChart" style="max-width:760px"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Capture clock minus grandmaster time over the capture">
+    ${ty.map(v=>`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eceef1"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="#5e6070">${v} µs</text>`).join("")}
+    ${tx.map(v=>`<text x="${X(v)}" y="${H-8}" text-anchor="middle" font-size="11" fill="#5e6070">${v} s</text>`).join("")}
+    <path d="${path}" fill="none" stroke="var(--petrol)" stroke-width="2"/>
+    <line id="ptpX" y1="${T}" y2="${H-B}" stroke="#9aa" stroke-dasharray="3 3" style="display:none"/>
+    <circle id="ptpDot" r="4" fill="var(--petrol)" stroke="#fff" stroke-width="2" style="display:none"/>
+    <rect x="${L}" y="${T}" width="${W-L-R}" height="${H-T-B}" fill="transparent" id="ptpHit"/></svg><div class="tip" id="ptpTip"></div></div>`;
+}
+function hookOffsetChart(series){
+  const hit=$("#ptpHit"); if(!hit) return;
+  const svg=hit.ownerSVGElement, tip=$("#ptpTip");
+  hit.addEventListener("mousemove",e=>{
+    const r=svg.getBoundingClientRect(), vb=svg.viewBox.baseVal, x=(e.clientX-r.left)*vb.width/r.width;
+    const L=60,R=12,W=vb.width, xs=series.map(p=>p[0]), x0=Math.min(...xs), x1=Math.max(...xs);
+    const tv=x0+(x-L)/(W-L-R)*(x1-x0); let best=series[0]; for(const p of series) if(Math.abs(p[0]-tv)<Math.abs(best[0]-tv)) best=p;
+    const ys=series.map(p=>p[1]); let y0=Math.min(...ys), y1=Math.max(...ys); if(y1-y0<1){y0-=0.5;y1+=0.5;}
+    const px=L+(best[0]-x0)/(x1-x0||1)*(W-L-R), py=10+(1-(best[1]-y0)/(y1-y0))*(200-38);
+    $("#ptpX").setAttribute("x1",px); $("#ptpX").setAttribute("x2",px); $("#ptpX").style.display="";
+    $("#ptpDot").setAttribute("cx",px); $("#ptpDot").setAttribute("cy",py); $("#ptpDot").style.display="";
+    tip.innerHTML=`<b>${fmt(best[0],2)} s</b> · ${fmt(best[1],2)} µs`; tip.style.display="block";
+    tip.style.left=(px*r.width/W+12)+"px"; tip.style.top=(py*r.height/vb.height-10)+"px";
+  });
+  hit.addEventListener("mouseleave",()=>{ tip.style.display="none"; $("#ptpX").style.display="none"; $("#ptpDot").style.display="none"; });
+}
+function renderCapture(j, host){
+  let h=`<div class="card"><h3>${esc(j.file)}</h3><div class="kv">
+    <div><b>Frames</b>${n0(j.frames)}</div><div><b>Duration</b>${fmt(j.duration_s,2)} s</div>
+    <div><b>Average load</b>${fmt(j.total_mbps,2)} Mbit/s</div><div><b>Peak second</b>${fmt(j.peak_mbps,2)} Mbit/s</div>
+    <div><b>Sampled values</b>${fmt(j.sv_mbps,2)} Mbit/s (${fmt(100*j.sv_mbps/j.link_mbps,0)} % of the link)</div>
+    <div><b>Streams</b>${j.goose.length} GOOSE · ${j.sv.length} SV · ${j.mms.length} MMS</div>
+    <div><b>Findings</b>${countsLine(j.counts)}</div>
+    ${j.scd?`<div><b>Against ${esc(j.scd.header)}</b>${j.scd.matched} of ${j.scd.in_scd} SCD streams seen</div>`:""}</div>
+    <p class="note">Protocols: ${esc(Object.entries(j.protocols).map(([k,v])=>`${k} ${n0(v)}`).join(" · "))}</p></div>`;
+  h+=`<div class="card"><h3>Findings</h3>${findingsTable(j.findings)}</div>`;
+  h+=`<div class="card"><h3>Bandwidth per VLAN</h3>${vlanBars(j)}</div>`;
+  if(j.sv.length) h+=`<div class="card"><h3>Sampled value streams</h3><div style="overflow:auto"><table><tr><th>svID</th><th>APPID</th><th>VLAN/prio</th><th style="text-align:right">Samples/s</th><th style="text-align:right">ASDU</th><th style="text-align:right">Ch.</th><th style="text-align:right">Mbit/s</th><th style="text-align:right">Lost</th><th>smpSynch</th><th>confRev</th><th>Grandmaster</th><th></th></tr>`+
+    j.sv.map(s=>`<tr><td class="mono">${esc(s.sv_id)}</td><td class="mono">${esc(s.appid)}</td><td>${s.vlan??"untagged"}/${s.priority??"–"}</td><td class="num">${n0(s.samples_per_s)}</td><td class="num">${esc(s.no_asdu.join(","))}</td><td class="num">${s.channels}</td><td class="num">${fmt(s.mbps,2)}</td><td class="num">${s.lost_samples?`<span class="tag error">${n0(s.lost_samples)}</span>`:"0"}</td><td>${esc(Object.entries(s.smp_synch).map(([k,v])=>({0:"none",1:"local",2:"global"}[k]||k)+(Object.keys(s.smp_synch).length>1?` ${n0(v)}`:"")).join(", "))}</td><td>${esc(s.conf_rev.join(","))}</td><td class="mono">${esc(s.gm_identity.join(", ")||"–")}</td><td>${events(s.events)}</td></tr>`).join("")+`</table></div></div>`;
+  if(j.goose.length) h+=`<div class="card"><h3>GOOSE streams</h3><div style="overflow:auto"><table><tr><th>gocbRef</th><th>APPID</th><th>VLAN/prio</th><th style="text-align:right">Frames</th><th style="text-align:right">State changes</th><th style="text-align:right">Lost</th><th style="text-align:right">Heartbeat</th><th style="text-align:right">TAL</th><th>confRev</th><th>Flags</th><th></th></tr>`+
+    j.goose.map(g=>`<tr><td class="mono">${esc(g.gocb_ref)}</td><td class="mono">${esc(g.appid)}</td><td>${g.vlan??"untagged"}/${g.priority??"–"}</td><td class="num">${n0(g.frames)}</td><td class="num">${n0(g.st_changes)}</td><td class="num">${g.lost_frames||g.missed_changes?`<span class="tag error">${g.lost_frames+g.missed_changes}</span>`:"0"}</td><td class="num">${g.heartbeat_ms?fmt(g.heartbeat_ms,0)+" ms":"–"}</td><td class="num">${esc(g.tal_ms.join(","))} ms</td><td>${esc(g.conf_rev.join(","))}</td><td>${[g.test?"test":"",g.simulation?"simulation":"",g.nds_com?"ndsCom":"",g.not_synced?"not synced":""].filter(Boolean).map(x=>`<span class="tag warning">${x}</span>`).join(" ")}</td><td>${events(g.events)}</td></tr>`).join("")+`</table></div></div>`;
+  const p=j.ptp;
+  if(p.ports.length){
+    h+=`<div class="card"><h3>PTP time sync</h3>`+
+      (p.grandmasters.length?`<table><tr><th>Grandmaster</th><th>Clock class</th><th>Priority 1/2</th><th>Steps removed</th><th>Domain</th><th>Announced by</th></tr>`+p.grandmasters.map(g=>`<tr><td class="mono">${esc(g.gm_identity)}</td><td>${esc(g.clock_class.join(", "))} ${esc(g.clock_class_text.join("; "))}</td><td>${g.priority1}/${g.priority2}</td><td>${esc(g.steps_removed.join(","))}</td><td>${g.domain}</td><td class="mono">${esc(g.announced_by.join(", "))}</td></tr>`).join("")+`</table>`:`<span class="empty">No Announce messages captured.</span>`)+
+      `<h3 style="margin-top:16px">Ports</h3><table><tr><th>Clock:port</th><th>MAC</th><th>Messages</th><th>Intervals</th></tr>`+p.ports.map(x=>`<tr><td class="mono">${esc(x.port)}</td><td class="mono">${esc(x.src)}</td><td>${esc(Object.entries(x.counts).map(([k,v])=>`${k} ${n0(v)}`).join(", "))}</td><td>${esc(Object.entries(x.interval_ms).map(([k,v])=>`${k} ${fmt(v,0)} ms`).join(", "))}</td></tr>`).join("")+`</table>
+      <p class="note">Delay mechanism: ${esc(Object.keys(p.delay_mechanism).join(", ")||"none seen")} · transport: ${esc(Object.keys(p.transport).join(", "))}${p.correction_ns?` · correction field median ${fmt(p.correction_ns.median,0)} ns (transparent clocks in the path)`:""}</p>`;
+    if(p.capture_offset){ const o=p.capture_offset;
+      h+=`<h3 style="margin-top:16px">Capture clock minus grandmaster</h3><div class="kv"><div><b>Median</b>${fmt(o.median_us,2)} µs</div><div><b>Spread (min to max)</b>${fmt(o.min_us,2)} to ${fmt(o.max_us,2)} µs</div><div><b>Std. dev.</b>${fmt(o.stdev_us,2)} µs</div><div><b>Drift</b>${o.drift_ppm===null?"–":fmt(o.drift_ppm,3)+" ppm"}</div></div>${offsetChart(o.series)}
+      <p class="note">From Sync/Follow_Up origin times and the capture time stamps, after the UTC offset (${p.utc_offset??37} s) and the correction field. It includes the path delay to the capture point. It is the error of the device's sync only when the capture PC or tap is itself PTP-locked; otherwise it shows that PC clock's error and drift.</p>`; }
+    h+=`</div>`;
+  }
+  if(j.mms.length) h+=`<div class="card"><h3>MMS associations</h3><div style="overflow:auto"><table><tr><th>Client</th><th>Server</th><th>Requests</th><th style="text-align:right">Reports</th><th>Report IDs</th><th style="text-align:right">Polls after 60 s</th><th>Writes/controls</th><th>Errors</th></tr>`+
+    j.mms.map(m=>`<tr><td class="mono">${esc(m.client)}</td><td class="mono">${esc(m.server)}</td><td>${esc(Object.entries(m.requests).map(([k,v])=>`${k} ${n0(v)}`).join(", ")||"–")}</td><td class="num">${n0(m.reports)}</td><td class="mono">${esc(Object.keys(m.report_ids).join(", ")||"–")}</td><td class="num">${n0(m.polls_after_60s)}</td><td>${m.writes.length?`<details><summary>${m.writes.length}</summary><div class="ev">${esc(m.writes.map(w=>`${fmt(w[0],3)} s ${w[1]} ${w[2]}`).join("\n"))}</div></details>`:"0"}</td><td>${esc(Object.entries(m.errors).map(([k,v])=>`${v} x ${k}`).join(", ")||"–")}</td></tr>`).join("")+`</table></div></div>`;
+  host.innerHTML=h;
+  if(p.capture_offset) hookOffsetChart(p.capture_offset.series);
+}
+$("#capGo").onclick=async()=>{
+  const path=$("#capPath").value.trim(), f=$("#capFile").files[0], scd=$("#capScd").files[0];
+  if(!path&&!f) return showError("Enter the capture's path or choose the file.");
+  const body={link_mbps:+$("#capLink").value};
+  if(path) body.path=path; else body.file=await readFile(f);
+  if(scd) body.scd=await readFile(scd);
+  renderCapture(await api("/api/capture",body,$("#capBusy")), $("#capOut"));
+};
+$("#capPath").addEventListener("keydown",e=>{ if(e.key==="Enter") $("#capGo").click(); });
+
+// ---------- MMS (live, read-only) ----------
+let mmsCur=null;
+function saveB64(name,b64){ const bin=atob(b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([u])); a.download=name; a.click(); }
+function renderMms(j){
+  mmsCur=j; const id=j.identify||{};
+  const lnsAll=j.domains.reduce((n,d)=>n+Object.keys(d.lns).length,0);
+  let h=`<div class="card"><h3>${esc(j.host)}:${j.port} · ${esc(id.vendor||"")} ${esc(id.model||"")} ${esc(id.revision||"")}</h3><div class="kv">
+    <div><b>Logical devices</b>${j.domains.length}</div><div><b>Logical nodes</b>${n0(lnsAll)}</div>
+    <div><b>Data names</b>${n0(j.domains.reduce((n,d)=>n+d.variables,0))}</div>
+    <div><b>Read in</b>${fmt(j.duration_s,1)} s, ${n0(j.requests)} requests</div>
+    <div><b>Device clock</b>${j.time?`${esc(j.time.flags.length?j.time.flags.join(", "):"synchronised")}${j.time.age_s!==undefined?` · newest time stamp ${fmt(j.time.age_s,1)} s old`:""}`:"–"}</div>
+    ${j.compare?`<div><b>Against the SCD (${esc(j.compare.ied)})</b>${countsLine(j.compare.counts)}</div>`:""}</div>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" data-dl="snapshot">Download survey (.json)</button>${j.has_trace?`<button class="btn ghost" data-dl="trace">Download MMS trace (.pcap for Wireshark)</button><button class="btn ghost" data-dl="trace_json">Trace (.json)</button>`:""}
+    <label class="f" style="max-width:320px">Compare with an SCD<input type="file" id="mmsCmpScd" accept=".scd,.SCD,.cid,.iid"></label><button class="btn ghost" id="mmsCmp">Compare</button></div></div>`;
+  if(j.compare) h+=`<div class="card"><h3>Findings</h3>${findingsTable(j.compare.findings)}</div>`;
+  else { const quick=[]; j.domains.forEach(d=>Object.entries(d.lns).forEach(([ln,s])=>{ if((s.Beh&&s.Beh!=="on")||s.Health==="alarm"||s.Health==="warning") quick.push({severity:s.Health==="alarm"?"error":"warning",area:"status",where:`${d.name}/${ln}`,detail:`Mod ${s.Mod||"?"}, Beh ${s.Beh||"?"}, Health ${s.Health||"?"}`}); }));
+    h+=`<div class="card"><h3>Status</h3>${findingsTable(quick)}<p class="note">Add the SCD for the full check (model, datasets, control blocks, supervision and quality findings).</p></div>`; }
+  const sup=j.domains.flatMap(d=>d.supervision.map(r=>({...r,dom:d.name})));
+  if(sup.length) h+=`<div class="card"><h3>Supervision and simulation (LPHD, LGOS, LSVS, LTMS)</h3><table><tr><th>Node</th><th>Values</th></tr>`+sup.map(r=>`<tr><td class="mono">${esc(r.dom)}/${esc(r.ln)}</td><td class="mono">${esc(Object.entries(r.values).map(([k,v])=>`${k} = ${v}`).join("  ·  "))}</td></tr>`).join("")+`</table></div>`;
+  const cbs=j.domains.flatMap(d=>d.control_blocks);
+  if(cbs.length){
+    const pick=(v,ks)=>ks.filter(k=>v[k]!==undefined).map(k=>`${k} = ${v[k]}`).join("  ·  ");
+    h+=`<div class="card"><h3>Control blocks</h3><div style="max-height:520px;overflow:auto"><table><tr><th>Kind</th><th>Reference</th><th>Main values</th><th></th></tr>`+cbs.map(c=>`<tr><td><span class="tag on">${esc(c.kind)}</span></td><td class="mono">${esc(c.ref)}</td><td class="mono">${c.error?`<span class="tag error">${esc(c.error)}</span>`:esc(pick(c.values,["RptEna","Resv","ResvTms","Owner","DatSet","ConfRev","RptID","GoEna","GoID","SvEna","MsvID","SvID","SmpRate","noASDU","DstAddress.Addr","DstAddress.APPID","DstAddress.VID"]))}</td><td>${Object.keys(c.values).length?`<details><summary>all</summary><div class="ev">${esc(Object.entries(c.values).map(([k,v])=>`${k} = ${v}`).join("\n"))}</div></details>`:""}</td></tr>`).join("")+`</table></div><p class="note">Read only. Reports are never enabled or reserved from here: that would be a write, and taking over a buffered report another client uses would purge its buffer.</p></div>`;
+  }
+  h+=`<div class="card"><h3>Logical devices</h3><table><tr><th>Logical device</th><th style="text-align:right">Nodes</th><th style="text-align:right">Data names</th><th style="text-align:right">Datasets</th><th style="text-align:right">Values not good</th><th></th></tr>`+
+    j.domains.map(d=>`<tr><td class="mono">${esc(d.name)}</td><td class="num">${Object.keys(d.lns).length}</td><td class="num">${n0(d.variables)}</td><td class="num">${Object.keys(d.datasets).length}</td><td class="num">${d.quality_bad?`<span class="tag warning">${d.quality_bad} of ${d.quality_checked}</span>`:`${d.quality_checked?"0":"–"}`}</td><td><a href="#" data-ld="${esc(d.name)}">Browse</a></td></tr>`).join("")+`</table><div id="mmsLdOut"></div></div>`;
+  if(j.errors.length) h+=`<div class="card"><h3>Read errors</h3><div class="ev">${esc(j.errors.join("\n"))}</div></div>`;
+  $("#mmsOut").innerHTML=h;
+}
+function renderLd(d, names){
+  const ds=Object.entries(d.datasets);
+  return `<h3 style="margin-top:16px">${esc(d.name)}</h3>
+    <table><tr><th>Node</th><th>Class</th><th>Mod</th><th>Beh</th><th>Health</th></tr>${Object.entries(d.lns).map(([ln,s])=>`<tr><td class="mono">${esc(ln)}</td><td>${esc(s.class)}</td><td>${esc(s.Mod||"–")}</td><td>${s.Beh&&s.Beh!=="on"?`<span class="tag warning">${esc(s.Beh)}</span>`:esc(s.Beh||"–")}</td><td>${s.Health&&s.Health!=="ok"?`<span class="tag ${s.Health==="alarm"?"error":"warning"}">${esc(s.Health)}</span>`:esc(s.Health||"–")}</td></tr>`).join("")}</table>
+    ${ds.length?`<h3 style="margin-top:16px">Datasets</h3>`+ds.map(([n,m])=>`<details><summary class="mono">${esc(n)} · ${m.length} member(s)</summary><div class="ev">${esc(m.join("\n"))}</div></details>`).join(""):""}
+    ${d.quality.length?`<h3 style="margin-top:16px">Values with quality not good</h3><div class="ev">${esc(d.quality.map(q=>`${q.ref} = ${q.quality}`).join("\n"))}</div>`:""}
+    <h3 style="margin-top:16px">Data names</h3><div class="row"><label class="f">Filter<input type="text" id="mmsFilter" placeholder="e.g. $ST$ or PTOC"></label></div><div class="ev" id="mmsNames" style="max-height:360px;margin-top:8px">${esc(names.names.join("\n"))}${names.total>names.names.length?`\n… ${names.total-names.names.length} more`:""}</div>`;
+}
+$("#mmsGo").onclick=async()=>{
+  const host=$("#mmsHost").value.trim(); if(!host) return showError("Enter the device's IP address.");
+  if(!$("#mmsOk").checked) return showError("Tick the confirmation to read the device.");
+  const body={host,port:+($("#mmsPort").value||102),confirm:true,quality:$("#mmsQ").checked,domains:$("#mmsLd").value,ied:$("#mmsIed").value.trim()};
+  const f=$("#mmsScd").files[0]; if(f) body.scd=await readFile(f);
+  renderMms(await api("/api/mms/survey",body,$("#mmsBusy")));
+};
+$("#mmsOpen").onclick=async()=>{
+  const f=$("#mmsSnap").files[0]; if(!f) return showError("Choose a saved survey (.json).");
+  const body={file:await readFile(f),ied:$("#mmsIed").value.trim()}; const s=$("#mmsScd").files[0]; if(s) body.scd=await readFile(s);
+  renderMms(await api("/api/mms/open",body,$("#mmsBusy")));
+};
+$("#mmsOut").addEventListener("click",async e=>{
+  const dl=e.target.dataset.dl, ld=e.target.dataset.ld;
+  if(dl){ const r=await api("/api/mms/download",{id:mmsCur.id,what:dl}); saveB64(r.name,r.b64); return; }
+  if(e.target.id==="mmsCmp"){ const f=$("#mmsCmpScd").files[0]; if(!f) return showError("Choose the SCD to compare with.");
+    renderMms(await api("/api/mms/compare",{id:mmsCur.id,scd:await readFile(f),ied:$("#mmsIed").value.trim()},$("#mmsBusy"))); return; }
+  if(ld){ e.preventDefault(); const d=mmsCur.domains.find(x=>x.name===ld);
+    const names=await api("/api/mms/names",{id:mmsCur.id,domain:ld});
+    $("#mmsLdOut").innerHTML=renderLd(d,names);
+    $("#mmsFilter").addEventListener("input",async ev=>{ const r=await api("/api/mms/names",{id:mmsCur.id,domain:ld,filter:ev.target.value});
+      $("#mmsNames").textContent=r.names.join("\n")+(r.total>r.names.length?`\n… ${r.total-r.names.length} more`:""); });
+    $("#mmsLdOut").scrollIntoView({behavior:"smooth"}); }
 });
 
 // ---------- Guides ----------
