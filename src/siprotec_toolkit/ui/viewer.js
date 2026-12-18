@@ -19,14 +19,15 @@ function phaseColor(label, i) {
   if (m) return css({A: "--s1", B: "--s2", C: "--s3"}[m[1]]);
   return ["#7a5195", "#5e6070", "#2f4b7c", "#a05195"][i % 4];
 }
-function scale(ch) { return S.primary ? ch.to_primary : ch.to_secondary; }
+function scale(ch) { return ch.derived ? 1 : S.primary ? ch.to_primary : ch.to_secondary; }
 function valueAt(ch, k) {
   if (!ch.ok) return null;
+  if (ch.derived) return ch.y[k] ?? null;
   if (S.rms) { const re = ch.re[k], im = ch.im[k]; return re == null ? null : Math.hypot(re, im) * scale(ch); }
   const y = ch.y[k]; return y == null ? null : y * scale(ch);
 }
 function phasorAt(ch, k) {
-  if (!ch.ok || ch.re[k] == null) return null;
+  if (!ch.ok || ch.derived || ch.re[k] == null) return null;
   return {re: ch.re[k] * scale(ch), im: ch.im[k] * scale(ch)};
 }
 function idxAt(t) { // nearest sample to time t (ms)
@@ -52,7 +53,15 @@ $("#vGo").onclick = async () => {
   try {
     const res = await fetch("/api/viewer", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({files: await Promise.all(files.map(read))})});
     const j = await res.json(); if (!res.ok) throw new Error(j.error || res.statusText);
-    J = j; start();
+    J = j;
+    J.harmonics.forEach(h => J.channels.push({name: h.group + ":" + h.label, group: h.group, label: h.label, unit: "%", ok: true, derived: true, health: [], y: h.y, re: [], im: []}));
+    start();
+    const tf = $("#vTeax").files[0];
+    if (tf) {
+      const r2 = await fetch("/api/viewer/teax", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({rec: J.rec, file: await read(tf)})});
+      const t = await r2.json(); if (!r2.ok) throw new Error("TEA-X: " + (t.error || r2.statusText));
+      J.teax = t; showTeax();
+    }
   } catch (e) { window.showError(String(e.message || e)); }
   finally { busy.style.display = "none"; }
 };
@@ -61,7 +70,7 @@ function start() {
   const t = J.t_ms;
   S.view = [t[0], t[t.length - 1]];
   S.c1 = idxAt(Math.min(20, t[t.length - 1])); S.c2 = idxAt(0);
-  S.sel = new Set(J.channels.filter(c => c.ok && !c.health.length).map(c => c.name));
+  S.sel = new Set(J.channels.filter(c => c.ok && !c.derived && !c.health.length).map(c => c.name));
   const firstV = J.sets.find(s => s.kind === "V"), firstI = J.sets.find(s => s.kind === "I");
   S.ref = (firstV || firstI)?.channels[0] || J.channels.find(c => c.ok)?.name || null;
   const h = J.header || {};
@@ -73,6 +82,7 @@ function start() {
     <div><b>Trigger</b>${esc(h["Trigger name"] || "–")}</div>
     <div><b>Sampling</b>${fmt(J.rate_hz, 0)} Hz · ${fmt(J.line_hz, 0)} Hz · ${J.samples} samples${J.step > 1 ? ` (every ${J.step}th shown)` : ""}</div>
     <div><b>Binaries</b>${J.binaries.length} of ${J.digitals} change or are on</div></div></div>
+  <div class="card" id="vSum"></div>
   <div class="card vw">
     <div class="vbar">
       <div class="seg" id="vPS"><button data-v="1" class="on">Primary</button><button data-v="0">Secondary</button></div>
@@ -89,8 +99,13 @@ function start() {
   <div class="card"><h3>Values at the cursors</h3><div id="vRead"></div></div>
   <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:8px"><h3 style="margin:0">Phasors at cursor 1</h3>
     <label class="f" style="flex:0 1 320px;min-width:220px">Angle reference (0°)<select id="vRef"></select></label></div>
-    <div class="vph" id="vPh"></div><div id="vSeq"></div></div>`;
-  buildPicker(); buildRef(); wireBar(); layout();
+    <div class="vph" id="vPh"></div><div id="vSeq"></div></div>
+  <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:8px"><h3 style="margin:0">Harmonics at cursor 1</h3>
+    <label class="f" style="flex:0 1 320px;min-width:220px">Channel<select id="vSpCh"></select></label></div><div id="vSp"></div>
+    <p class="vhelp" style="margin:8px 0 0">2nd and 5th harmonic over time are in the channel list on the left, under each current group. The window is the shortest whole number of cycles that is a whole number of samples, so harmonics don't pick up leakage from the fundamental.</p></div>
+  <div class="card" id="v87card" style="display:none"><h3>Transformer differential (87T), recomputed from the phase currents</h3><div id="v87form"></div><div id="v87out"></div></div>
+  <div class="card" id="vSetCard" style="display:none"><h3>Settings of the functions in this record</h3><div id="vSet"></div></div>`;
+  buildPicker(); buildRef(); wireBar(); layout(); showSummary(); buildSpectrum(); build87();
 }
 
 // ---------- controls ----------
@@ -286,6 +301,7 @@ function readouts() {
     `</table><p class="vhelp" style="margin:8px 0 0">${S.rms ? "C1 and C2 show fundamental RMS." : "C1 and C2 show instantaneous samples."} RMS and angle use the one-cycle window ending at C1; angles are relative to ${esc(S.ref || "–")}.</p>`
     : `<div class="empty">Pick channels on the left.</div>`;
   phasors(k1, angle, rAng);
+  spectrumSoon(); draw87();
 }
 function phasors(k, angle, rAng) {
   const rot = p => { if (!p || rAng == null) return p; const m = Math.hypot(p.re, p.im), a = Math.atan2(p.im, p.re) - rAng; return {re: m * Math.cos(a), im: m * Math.sin(a)}; };
@@ -315,6 +331,151 @@ function phasors(k, angle, rAng) {
       const cell = (p, mm) => p ? `${fmt(mm)} ${esc(c.unit)} ∠ ${angle(p) != null ? fmt(angle(p), 1) : "–"}°` : "–";
       const pct = (a, b) => a != null && b ? fmt(100 * a / b, 1) + " %" : "–";
       return `<tr><td>${esc(s.group)} (${s.kind})</td><td class="num">${cell(z[0], m[0])}</td><td class="num">${cell(z[1], m[1])}</td><td class="num">${cell(z[2], m[2])}</td><td class="num">${pct(m[2], m[1])}</td><td class="num">${pct(m[0], m[1])}</td></tr>`; }).join("") + `</table>`;
+}
+
+// ---------- fault summary ----------
+function showSummary() {
+  const s = J.summary, ms = v => v == null ? "–" : (v >= 0 ? "+" : "") + fmt(v, 1) + " ms";
+  const rel = t => t && s.inception_ms != null ? `<br><span class="vhelp">${fmt(t.t_ms - s.inception_ms, 1)} ms after inception</span>` : "";
+  const tim = (lab, t) => `<div><b>${lab}</b>${t ? ms(t.t_ms) + rel(t) + `<br><span class="vhelp" title="${esc(t.signal)}">${esc(t.signal.split(":").slice(-3).join(":"))}</span>` : "–"}</div>`;
+  const ph = (xs, unit) => xs.map(v => fmt(v)).join(" / ") + " " + unit;
+  let h = `<h3>Fault summary</h3><p class="vsum"><b>${esc(s.sentence)}</b></p>`;
+  h += `<div class="kv"><div><b>Inception</b>${ms(s.inception_ms)}</div><div><b>Fault type (suggested)</b>${esc(s.fault_type || "none")}</div><div><b>Cleared</b>${ms(s.cleared_ms)}${s.duration_ms != null ? ` · ${fmt(s.duration_ms, 1)} ms` : ""}</div>
+    ${tim("First pickup", s.pickup)}${tim("First operate", s.operate)}${tim("Trip command", s.trip_command)}${tim("Breaker open", s.breaker_open)}</div>`;
+  if (s.sets.length) h += `<table style="margin-top:14px"><tr><th>Current set</th><th style="text-align:right">Pre-fault RMS A / B / C</th><th style="text-align:right">Fault RMS A / B / C</th><th style="text-align:right">|3I0| in fault</th><th>Faulted</th></tr>` +
+    s.sets.map(x => { const u = J.channels.find(c => c.group === x.group)?.unit || "";
+      return `<tr><td>${esc(x.group)}${x.group === s.current_set ? ' <span class="tag on">used</span>' : ""}</td><td class="num">${ph(x.pre_rms, u)}</td><td class="num">${ph(x.fault_rms, u)}</td><td class="num">${fmt(x.fault_3i0)} ${esc(u)}</td><td>${x.faulted.some(Boolean) ? ["A", "B", "C"].filter((_, i) => x.faulted[i]).join("") + (x.ground ? " + ground" : "") : "–"}</td></tr>`; }).join("") + `</table>`;
+  const vd = Object.entries(s.voltage_drop || {});
+  if (vd.length) h += `<p class="vhelp" style="margin:10px 0 0">Voltage drop in the fault: ${vd.map(([g, d]) => `${esc(g)} ${d.map(x => fmt(100 * x, 0) + " %").join(" / ")}`).join(" · ")}</p>`;
+  const fn = (lab, xs) => xs.length ? `<p class="vhelp" style="margin:8px 0 0"><b>${lab}:</b> ${xs.map(esc).join(" · ")}</p>` : "";
+  h += fn("Operated", s.functions_operated) + fn("Picked up", s.functions_picked_up);
+  if (s.notes.length) h += `<ul class="vnotes">${s.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`;
+  h += `<div class="row" style="margin-top:12px;gap:8px">${s.inception_ms != null ? '<button class="btn ghost" data-jump="inc">C1 one cycle after inception, C2 before it</button>' : ""}${s.cleared_ms != null ? '<button class="btn ghost" data-jump="clr">Zoom to the fault</button>' : ""}</div>
+    <p class="vhelp" style="margin:8px 0 0">Rules: inception by one-cycle difference, faulted phase at ≥ 1.5× pre-fault and ≥ 50 % of the largest phase, ground at |3I0| ≥ 25 % of the largest phase. The type is a suggestion; check it on the waveforms.</p>`;
+  $("#vSum").innerHTML = h;
+  $("#vSum").onclick = e => { const b = e.target.closest("[data-jump]"); if (!b) return;
+    const cyc = 1000 / J.line_hz;
+    if (b.dataset.jump === "inc") { S.c1 = idxAt(s.inception_ms + cyc); S.c2 = idxAt(s.inception_ms - cyc / 2); }
+    else { const a = s.inception_ms - 2 * cyc, z = s.cleared_ms + 2 * cyc; S.view = [Math.max(a, J.t_ms[0]), Math.min(z, J.t_ms[J.t_ms.length - 1])]; }
+    document.querySelectorAll("#vWin button").forEach(x => x.classList.remove("on")); redraw(); };
+}
+
+// ---------- spectrum ----------
+let spTimer = null, spKey = "";
+function buildSpectrum() {
+  const opts = J.channels.filter(c => c.ok && !c.derived);
+  const firstI = J.sets.find(s => s.kind === "I")?.channels[0];
+  $("#vSpCh").innerHTML = opts.map(c => `<option${c.name === firstI ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+  $("#vSpCh").onchange = () => { spKey = ""; spectrumSoon(); };
+}
+function spectrumSoon() { clearTimeout(spTimer); spTimer = setTimeout(spectrum, 150); }
+async function spectrum() {
+  const ch = $("#vSpCh")?.value; if (!ch) return;
+  const key = ch + "|" + S.c1 + "|" + S.primary; if (key === spKey) return; spKey = key;
+  const res = await fetch("/api/viewer/spectrum", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({rec: J.rec, channel: ch, index: S.c1 * J.step, primary: S.primary})});
+  const j = await res.json(); if (!res.ok || key !== spKey) return;
+  const W = 760, H = 220, Lm = 46, B = 26, T = 10, bw = (W - Lm - 10) / 15;
+  const vals = j.pct.slice(1), mx = Math.max(10, ...vals.slice(1).filter(v => v != null && isFinite(v)).map(v => v * 1.15));
+  const y = v => T + (1 - Math.min(v, mx) / mx) * (H - T - B);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;display:block" role="img" aria-label="harmonic spectrum">`;
+  niceTicks(0, mx, 4).forEach(v => svg += `<line x1="${Lm}" x2="${W - 10}" y1="${y(v)}" y2="${y(v)}" stroke="#eef0f3"/><text x="${Lm - 6}" y="${y(v) + 4}" font-size="11" fill="#5e6070" text-anchor="end">${v} %</text>`);
+  vals.forEach((v, i) => { const x = Lm + i * bw + 3, h = i + 1;
+    if (v != null && isFinite(v)) svg += `<rect x="${x}" y="${y(v)}" width="${bw - 6}" height="${H - B - y(v)}" fill="${h === 1 ? "#c9ccd3" : h === 2 || h === 5 ? css("--petrol") : "#7fbfbf"}"><title>${h}: ${fmt(v, 1)} % · ${fmt(j.rms[h])} ${esc(j.unit)}</title></rect>` +
+      (h > 1 && v >= 1 ? `<text x="${x + (bw - 6) / 2}" y="${y(v) - 4}" font-size="10" fill="#1b1b2b" text-anchor="middle">${fmt(v, 1)}</text>` : "");
+    svg += `<text x="${x + (bw - 6) / 2}" y="${H - 8}" font-size="11" fill="#5e6070" text-anchor="middle">${h}</text>`; });
+  svg += `</svg>`;
+  $("#vSp").innerHTML = j.too_small ? `<div class="empty">The fundamental at C1 is under 5 % of the CT rating, so percentages would be noise. Move C1 into the fault or load.</div>`
+    : svg + `<p class="vhelp" style="margin:4px 0 0">% of the fundamental (bar 1 is clipped; it is 100 %). Fundamental ${fmt(j.rms[1])} ${esc(j.unit)}, DC ${fmt(j.rms[0])} ${esc(j.unit)}, window ${j.window_samples} samples ending at C1.</p>`;
+}
+
+// ---------- 87T ----------
+function build87() {
+  const isets = J.sets.filter(s => s.kind === "I");
+  if (isets.length < 2) return;
+  $("#v87card").style.display = "";
+  const side = (i, s) => `<div class="vside" data-side="${i}">
+      <label class="f" style="min-width:0">Side ${i + 1}${s?.name ? ` (${esc(s.name)})` : ""}<select data-k="mp">${isets.map((x, j) => `<option${j === i ? " selected" : ""}>${esc(x.group)}</option>`).join("")}</select></label>
+      <label class="f" style="min-width:0">Rated current, primary A<input type="text" data-k="rated_current" value="${s ? fmt(s.rated_current, 2) : ""}"></label>
+      <label class="f" style="min-width:0">Vector group numeral<input type="text" data-k="vector_group" value="${s ? s.vector_group : 0}"></label>
+      <label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)"><input type="checkbox" data-k="eliminate_i0"${s?.eliminate_i0 ? " checked" : ""}> Remove I0</label></div>`;
+  const t = J.teax, sides = t?.sides?.length ? t.sides : isets.slice(0, 2).map(() => null);
+  const c = t?.characteristic || {threshold: 0.2, slope1: 0.3, intersection1: 0.67, slope2: 0.7, intersection2: 2.5, fast_threshold: 7.5};
+  const f = (k, lab) => `<label>${lab}<input type="number" step="any" data-c="${k}" value="${c[k]}"></label>`;
+  $("#v87form").innerHTML = (t ? `<p class="vhelp" style="margin:0 0 8px">Sides and characteristic from ${esc(t.name)}. Pick the measuring point that belongs to each side.</p>` : `<p class="vhelp" style="margin:0 0 8px">Enter the side ratings and the I-DIFF characteristic, or open the record with the device's TEA-X to fill them in.</p>`) +
+    sides.map((s, i) => side(i, s)).join("") +
+    `<div class="vform">${f("threshold", "Threshold")}${f("slope1", "Slope 1")}${f("intersection1", "Intersection 1 Irest")}${f("slope2", "Slope 2")}${f("intersection2", "Intersection 2 Irest")}${f("fast_threshold", "I-DIFF fast")}</div>
+    <button class="btn" id="v87go">Compute</button> <span class="busy" id="v87busy">Computing…</span>`;
+  $("#v87go").onclick = compute87;
+}
+async function compute87() {
+  const sides = [...document.querySelectorAll("#v87form [data-side]")].map((el, i) => ({
+    name: J.teax?.sides?.[i]?.name, mp: el.querySelector('[data-k="mp"]').value,
+    rated_current: parseFloat(el.querySelector('[data-k="rated_current"]').value),
+    vector_group: parseInt(el.querySelector('[data-k="vector_group"]').value, 10),
+    eliminate_i0: el.querySelector('[data-k="eliminate_i0"]').checked}));
+  if (sides.some(s => !(s.rated_current > 0) || isNaN(s.vector_group))) return window.showError("Enter a rated current and vector group numeral for every side.");
+  const char = {}; document.querySelectorAll("#v87form [data-c]").forEach(i => char[i.dataset.c] = parseFloat(i.value));
+  $("#v87busy").style.display = "inline"; window.showError("");
+  try {
+    const res = await fetch("/api/viewer/diff87t", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({rec: J.rec, sides, char})});
+    const d = await res.json(); if (!res.ok) throw new Error(d.error || res.statusText);
+    J.d87 = d;
+    // computed Idiff / Irest as channels on the shared time axis (nearest computed point)
+    J.channels = J.channels.filter(c => !c.from87);
+    const near = J.t_ms.map(t => { let lo = 0, hi = d.t_ms.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (d.t_ms[m] < t) lo = m; else hi = m; } return Math.abs(d.t_ms[lo] - t) <= Math.abs(d.t_ms[hi] - t) ? lo : hi; });
+    [["idiff", "87T recomputed: Idiff"], ["irest", "87T recomputed: Irest"]].forEach(([k, g]) => ["A", "B", "C"].forEach((p, i) => {
+      const name = g + ":phs " + p; J.channels.push({name, group: g, label: "phs " + p, unit: "I/IrObj", ok: true, derived: true, from87: true, health: [], y: near.map(j => d[k][i][j]), re: [], im: []});
+      if (k === "idiff") S.sel.add(name); }));
+    buildPicker(); layout();
+  } catch (e) { window.showError(String(e.message || e)); }
+  finally { $("#v87busy").style.display = "none"; }
+}
+function draw87() {
+  const d = J?.d87; if (!d) return;
+  const t = J.t_ms[S.c1]; let k = 0, best = 1e18; d.t_ms.forEach((v, i) => { const x = Math.abs(v - t); if (x < best) { best = x; k = i; } });
+  const W = 520, H = 400, Lm = 50, B = 36, T = 12, R = 12;
+  const zoom = S.zoom87, data = v => v != null && isFinite(v);
+  const xmax = zoom ? Math.max(1e-3, ...d.irest.flat().filter(data)) * 1.1 : d.curve[d.curve.length - 1][0];
+  const ymax = zoom ? Math.max(1e-3, ...d.idiff.flat().filter(data)) * 1.2
+    : Math.max(d.characteristic.threshold * 3, ...d.curve.map(p => p[1]), ...d.idiff.flat().filter(data)) * 1.05;
+  const X = v => Lm + v / xmax * (W - Lm - R), Y = v => T + (1 - v / ymax) * (H - T - B);
+  const cols = ["A", "B", "C"].map(p => css({A: "--s1", B: "--s2", C: "--s3"}[p]));
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="87T operate and restraint plane">`;
+  const showCurve = !(zoom && d.characteristic.threshold > ymax);
+  if (showCurve) svg += `<path d="M${X(0)} ${Y(ymax)} ` + d.curve.map(p => `L${X(p[0])} ${Y(Math.min(p[1], ymax))}`).join(" ") + ` L${X(xmax)} ${Y(ymax)} Z" fill="#fbe9ea" opacity=".7"/>`;
+  niceTicks(0, xmax, 6).forEach(v => svg += `<line x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H - B}" stroke="#eef0f3"/><text x="${X(v)}" y="${H - B + 14}" font-size="11" fill="#5e6070" text-anchor="middle">${v}</text>`);
+  niceTicks(0, ymax, 5).forEach(v => svg += `<line x1="${Lm}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eef0f3"/><text x="${Lm - 6}" y="${Y(v) + 4}" font-size="11" fill="#5e6070" text-anchor="end">${v}</text>`);
+  if (showCurve) svg += `<path d="` + d.curve.map((p, i) => `${i ? "L" : "M"}${X(p[0])} ${Y(Math.min(p[1], ymax))}`).join(" ") + `" fill="none" stroke="${css("--bad")}" stroke-width="1.8"/>`;
+  if (d.characteristic.fast_threshold < ymax) svg += `<line x1="${Lm}" x2="${W - R}" y1="${Y(d.characteristic.fast_threshold)}" y2="${Y(d.characteristic.fast_threshold)}" stroke="${css("--bad")}" stroke-dasharray="5 4"/><text x="${W - R - 4}" y="${Y(d.characteristic.fast_threshold) - 4}" font-size="10" fill="${css("--bad")}" text-anchor="end">I-DIFF fast</text>`;
+  [0, 1, 2].forEach(i => { let p = ""; d.irest[i].forEach((r, j) => { const q = d.idiff[i][j]; if (r == null || q == null) return; p += (p ? "L" : "M") + X(Math.min(r, xmax)).toFixed(1) + " " + Y(Math.min(q, ymax)).toFixed(1); });
+    svg += `<path d="${p}" fill="none" stroke="${cols[i]}" stroke-width="1.2" opacity=".75"/>`; });
+  [0, 1, 2].forEach(i => { const r = d.irest[i][k], q = d.idiff[i][k]; if (r != null && q != null) svg += `<circle cx="${X(Math.min(r, xmax))}" cy="${Y(Math.min(q, ymax))}" r="5" fill="${cols[i]}" stroke="#fff" stroke-width="1.5"/>`;
+    const rr = d.relay?.irest?.[i]?.y?.[k], rq = d.relay?.idiff?.[i]?.y?.[k];
+    if (rr != null && rq != null && isFinite(rr) && isFinite(rq) && rr < xmax * 2 && rq < ymax * 2) svg += `<rect x="${X(Math.min(rr, xmax)) - 5}" y="${Y(Math.min(rq, ymax)) - 5}" width="10" height="10" fill="none" stroke="${cols[i]}" stroke-width="2"/>`; });
+  svg += `<text x="${(W + Lm) / 2}" y="${H - 4}" font-size="11" fill="#5e6070" text-anchor="middle">Irest (I/IrObj)</text><text x="12" y="${(H - B) / 2}" font-size="11" fill="#5e6070" text-anchor="middle" transform="rotate(-90 12 ${(H - B) / 2})">Idiff (I/IrObj)</text></svg>`;
+  const c = d.characteristic, lvl = r => r <= c.intersection1 ? c.threshold : r <= c.intersection2 ? c.threshold + c.slope1 * (r - c.intersection1) : c.threshold + c.slope1 * (c.intersection2 - c.intersection1) + c.slope2 * (r - c.intersection2);
+  const rel = (key, i) => { const v = d.relay?.[key]?.[i]; if (!v) return "not recorded"; const y = v.y?.[k]; return v.y == null ? "invalid channel" : y == null || !isFinite(y) ? "invalid value" : fmt(y, 3); };
+  const table = `<table style="min-width:340px;flex:1"><tr><th>Phase at ${fmt(d.t_ms[k], 1)} ms</th><th style="text-align:right">Idiff</th><th style="text-align:right">Irest</th><th style="text-align:right">Operate level</th><th style="text-align:right">Relay Idiff</th><th style="text-align:right">Relay Irest</th></tr>` +
+    [0, 1, 2].map(i => `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:5px;background:${cols[i]};margin-right:6px"></i>${"ABC"[i]}</td><td class="num">${fmt(d.idiff[i][k], 3)}</td><td class="num">${fmt(d.irest[i][k], 3)}</td><td class="num">${fmt(lvl(d.irest[i][k] ?? 0), 3)}</td><td class="num">${rel("idiff", i)}</td><td class="num">${rel("irest", i)}</td></tr>`).join("") + `</table>`;
+  const sm = d.summary;
+  $("#v87out").innerHTML = `<div class="seg" id="v87zoom" style="margin-top:14px"><button data-z="0"${zoom ? "" : ' class="on"'}>Whole characteristic</button><button data-z="1"${zoom ? ' class="on"' : ""}>Zoom to the trajectory</button></div>
+    <div class="v87" style="margin-top:10px">${svg}<div style="flex:1;min-width:320px">${table}
+    <p class="vhelp" style="margin:10px 0 0">Dots: recomputed at C1. Squares: the relay's own Idiff/Irest channels at C1, when they hold valid values. Shaded: operate region. Lines: the whole record.</p>
+    <p style="margin:10px 0 0">Largest Idiff / operate level anywhere: <b>${fmt(sm.max_margin, 3)}</b> at ${fmt(sm.max_margin_t_ms, 1)} ms · windows in the operate region: <b>${sm.operate_points}</b> · above I-DIFF fast: <b>${sm.fast_points}</b></p>
+    ${zoom && ymax < d.characteristic.threshold ? `<p class="vhelp" style="margin:6px 0 0">The operate threshold (${fmt(d.characteristic.threshold, 2)}) is above this zoomed view.</p>` : ""}
+    <p class="vhelp" style="margin:6px 0 0">Not modelled: harmonic blocking, add-on stabilization, CT saturation detection and the relay's own filtering. It checks magnitudes; it does not replicate the trip decision.</p></div></div>`;
+  $("#v87zoom").onclick = e => { const b = e.target.closest("button"); if (!b) return; S.zoom87 = b.dataset.z === "1"; draw87(); };
+}
+
+// ---------- settings from TEA-X ----------
+function showTeax() {
+  const t = J.teax;
+  if (t.sides?.length >= 2 || t.characteristic) build87();
+  if (!t.settings?.length) { $("#vSetCard").style.display = ""; $("#vSet").innerHTML = `<div class="empty">No settings in ${esc(t.name)} match the functions that picked up or operated in this record.</div>`; return; }
+  $("#vSetCard").style.display = "";
+  const groups = [...new Set(t.settings.flatMap(r => Object.keys(r.values)))].sort();
+  $("#vSet").innerHTML = `<p class="vhelp" style="margin:0 0 8px">From ${esc(t.name)}. The record doesn't say which settings group was active.</p><table><tr><th>Function</th><th>Setting</th>${groups.map(g => `<th>Group ${esc(g)}</th>`).join("")}<th>Id</th></tr>` +
+    t.settings.map(r => `<tr><td>${esc(r.path)}</td><td>${esc(r.name)}</td>${groups.map(g => `<td>${esc(r.values[g] ?? "")} ${r.values[g] != null ? esc(r.unit || "") : ""}</td>`).join("")}<td class="mono">${esc(r.uid)}</td></tr>`).join("") + `</table>`;
 }
 
 window.addEventListener("resize", () => redraw());

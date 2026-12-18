@@ -236,7 +236,8 @@ def summarize(rec: Record) -> FaultSummary:
             out.functions_operated.append(fn)
     if k0 is None:
         out.notes.append("Phase currents show no step change; the record may have been triggered by a binary or a slow change.")
-        first_op = _first_rise(traces, lambda c: ":Operate" in c, -math.inf)
+        first_op = _first_rise(traces, lambda c: ":Operate" in c, (times[0] - t0) * 1000 + 1e-6)
+        out.pickup = _first_rise(traces, lambda c: ":Pickup" in c, (times[0] - t0) * 1000 + 1e-6)
         if first_op:
             out.operate = first_op
             out.notes.append(f"{_function_name(first_op.signal)} operated at {first_op.t_ms:+.1f} ms with no fault in the "
@@ -285,7 +286,6 @@ def summarize(rec: Record) -> FaultSummary:
 
     chosen = next((s for s in out.sets if s.group == out.current_set), None)
     if chosen is None:
-        out.notes.append("Currents changed but no phase rose 1.5x above pre-fault: a load change or switching, not a fault.")
         out.fault_type = ""
     else:
         phases = [p for p, f in zip("ABC", chosen.faulted) if f]
@@ -299,14 +299,15 @@ def summarize(rec: Record) -> FaultSummary:
         out.cleared_ms = ms(clear_k)
         out.duration_ms = round(out.cleared_ms - out.inception_ms, 3)
 
-    start = out.inception_ms - 1000 / rec.line_freq
+    # first change after the record starts (signals already on at the first sample are states, not events)
+    start = (times[0] - t0) * 1000 + 1e-6
     out.pickup = _first_rise(traces, lambda c: ":Pickup" in c, start)
     out.operate = _first_rise(traces, lambda c: ":Operate" in c, start)
     out.trip_command = _first_rise(traces, lambda c: "trip" in c.lower() and "cmd" in c.lower() or c.lower().endswith(":trip"), start)
     out.breaker_open = _breaker_open(rec, start)
     if out.pickup and not out.operate:
         out.notes.append("Protection picked up but nothing operated in this record.")
-    first_op = _first_rise(traces, lambda c: ":Operate" in c, -math.inf)
+    first_op = out.operate
     if first_op and (out.inception_ms is None or not out.fault_type or first_op.t_ms < out.inception_ms - 1000 / rec.line_freq):
         out.notes.append(f"{_function_name(first_op.signal)} operated at {first_op.t_ms:+.1f} ms with no fault in the "
                          "phase currents at that time. Check the relay's own measured values.")
