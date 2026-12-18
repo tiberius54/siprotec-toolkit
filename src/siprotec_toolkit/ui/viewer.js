@@ -22,7 +22,7 @@ function phaseColor(label, i) {
 function scale(ch) { return ch.derived ? 1 : S.primary ? ch.to_primary : ch.to_secondary; }
 function valueAt(ch, k) {
   if (!ch.ok) return null;
-  if (ch.derived) return ch.y[k] ?? null;
+  if (ch.derived) return (S.rms && ch.yr ? ch.yr[k] : ch.y[k]) ?? null;
   if (S.rms) { const re = ch.re[k], im = ch.im[k]; return re == null ? null : Math.hypot(re, im) * scale(ch); }
   const y = ch.y[k]; return y == null ? null : y * scale(ch);
 }
@@ -53,9 +53,7 @@ $("#vGo").onclick = async () => {
   try {
     const res = await fetch("/api/viewer", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({files: await Promise.all(files.map(read))})});
     const j = await res.json(); if (!res.ok) throw new Error(j.error || res.statusText);
-    J = j;
-    J.harmonics.forEach(h => J.channels.push({name: h.group + ":" + h.label, group: h.group, label: h.label, unit: "%", ok: true, derived: true, health: [], y: h.y, re: [], im: []}));
-    start();
+    openViewer(j);
     const tf = $("#vTeax").files[0];
     if (tf) {
       const r2 = await fetch("/api/viewer/teax", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({rec: J.rec, file: await read(tf)})});
@@ -65,6 +63,22 @@ $("#vGo").onclick = async () => {
   } catch (e) { window.showError(String(e.message || e)); }
   finally { busy.style.display = "none"; }
 };
+
+function openViewer(j) {
+  J = j; J.overlays = []; J.calcs = [];
+  J.harmonics.forEach(h => J.channels.push({name: h.group + ":" + h.label, group: h.group, label: h.label, unit: "%", ok: true, derived: true, health: [], y: h.y, re: [], im: []}));
+  start();
+}
+window.viewerOpen = async (path, body) => { // used by the history table
+  window.showError("");
+  try { openViewer(await post(path, body)); document.querySelector("#viewer h2").scrollIntoView({behavior: "smooth"}); }
+  catch (e) { window.showError(String(e.message || e)); }
+};
+async function post(path, body) {
+  const res = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await res.json(); if (!res.ok) throw new Error(j.error || res.statusText); return j;
+}
+const readFile = f => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok({name: f.name, b64: r.result.split(",")[1]}); r.onerror = bad; r.readAsDataURL(f); });
 
 function start() {
   const t = J.t_ms;
@@ -96,6 +110,24 @@ function start() {
       <div class="vplots" id="vPlots" tabindex="0"></div>
     </div>
   </div>
+  <div class="card"><h3>Compare and calculate</h3>
+    <div class="row">
+      <label class="f">Compare with another record (.cfg and .dat)<input type="file" id="vOvFiles" multiple accept=".cfg,.dat,.hdr,.CFG,.DAT,.HDR"></label>
+      <label class="f" style="flex:0 1 230px;min-width:200px">Line up by<select id="vOvMode"><option value="trigger">Trigger (both at 0 ms)</option><option value="absolute">Time stamps (same event, synced clocks)</option></select></label>
+      <label class="f" style="flex:0 1 140px;min-width:120px">Extra shift, ms<input type="text" id="vOvOff" value="0"></label>
+      <button class="btn" id="vOvGo">Add</button>
+    </div>
+    <div id="vOvList" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:16px">
+      <label class="f" style="flex:0 1 200px;min-width:160px">Name<input type="text" id="vCalcName" placeholder="e.g. 3I0 LV"></label>
+      <label class="f" style="flex:0 1 100px;min-width:80px">Unit<input type="text" id="vCalcUnit" placeholder="A"></label>
+      <label class="f">Formula<input type="text" id="vCalcF" list="vCalcNames" placeholder="[CT XFMR:I A] + [CT XFMR:I B] + [CT XFMR:I C]"></label>
+      <button class="btn" id="vCalcGo">Add</button>
+    </div>
+    <datalist id="vCalcNames"></datalist>
+    <p class="vhelp" style="margin:6px 0 0">Channels in [brackets], primary values. + − × ÷ ^ and abs, sqrt, min, max, rms (fundamental), h2, h5 (harmonic RMS), deriv (per ms). Example: 100 * h2([CT XFMR:I A]) / rms([CT XFMR:I A]).</p>
+    <div id="vCalcList" style="margin-top:8px"></div>
+  </div>
   <div class="card"><h3>Values at the cursors</h3><div id="vRead"></div></div>
   <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:8px"><h3 style="margin:0">Phasors at cursor 1</h3>
     <label class="f" style="flex:0 1 320px;min-width:220px">Angle reference (0°)<select id="vRef"></select></label></div>
@@ -105,7 +137,7 @@ function start() {
     <p class="vhelp" style="margin:8px 0 0">2nd and 5th harmonic over time are in the channel list on the left, under each current group. The window is the shortest whole number of cycles that is a whole number of samples, so harmonics don't pick up leakage from the fundamental.</p></div>
   <div class="card" id="v87card" style="display:none"><h3>Transformer differential (87T), recomputed from the phase currents</h3><div id="v87form"></div><div id="v87out"></div></div>
   <div class="card" id="vSetCard" style="display:none"><h3>Settings of the functions in this record</h3><div id="vSet"></div></div>`;
-  buildPicker(); buildRef(); wireBar(); layout(); showSummary(); buildSpectrum(); build87();
+  buildPicker(); buildRef(); wireBar(); layout(); showSummary(); buildSpectrum(); build87(); wireCompare();
 }
 
 // ---------- controls ----------
@@ -147,8 +179,8 @@ function wireBar() {
 function strips() { // one strip per channel group and unit, in record order
   const out = [], by = {};
   J.channels.filter(c => S.sel.has(c.name)).forEach(c => {
-    const k = c.group + "|" + c.unit;
-    if (!by[k]) { by[k] = {title: c.group, unit: c.unit, chans: []}; out.push(by[k]); }
+    const g = c.base || c.group, k = g + "|" + c.unit;
+    if (!by[k]) { by[k] = {title: g, unit: c.unit, chans: []}; out.push(by[k]); }
     by[k].chans.push(c);
   });
   return out;
@@ -203,7 +235,8 @@ function drawStrip(cv) {
   let lo = Infinity, hi = -Infinity;
   s.chans.forEach(c => { for (let k = i0; k <= i1; k++) { const v = valueAt(c, k); if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v; } } });
   if (!isFinite(lo)) { lo = -1; hi = 1; }
-  if (S.rms) { lo = 0; hi = hi > 0 ? hi * 1.08 : 1; } else { const m = Math.max(Math.abs(lo), Math.abs(hi), 1e-9) * 1.08; lo = -m; hi = m; }
+  const rmsAxis = S.rms && s.chans.every(c => !c.derived || c.yr || lo >= 0);
+  if (rmsAxis) { lo = 0; hi = hi > 0 ? hi * 1.08 : 1; } else { const m = Math.max(Math.abs(lo), Math.abs(hi), 1e-9) * 1.08; lo = -m; hi = m; }
   const y = v => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
   grid(g, T, h - B);
   ctx.strokeStyle = "#d9dbe0"; ctx.beginPath(); ctx.moveTo(L, y(0)); ctx.lineTo(w - R, y(0)); ctx.stroke();
@@ -215,12 +248,14 @@ function drawStrip(cv) {
   ctx.fillText(`${s.unit}${S.rms ? " RMS" : ""}${S.primary ? "" : " sec."}`, 8, h - 40);
   // legend
   let lx = 8; const ly = h - 18;
-  s.chans.forEach((c, i) => { ctx.fillStyle = phaseColor(c.label, i); ctx.fillRect(lx, ly - 4, 10, 3); ctx.fillStyle = css("--text");
+  s.chans.filter(c => !c.tag).forEach((c, i) => { ctx.fillStyle = phaseColor(c.label, i); ctx.fillRect(lx, ly - 4, 10, 3); ctx.fillStyle = css("--text");
     const lab = c.label.replace(/^phs /, ""); ctx.fillText(lab, lx + 13, ly); lx += 20 + ctx.measureText(lab).width; });
+  const tags = [...new Set(s.chans.filter(c => c.tag).map(c => c.tag))];
+  if (tags.length) { ctx.fillStyle = css("--muted"); ctx.fillText(`dashed: ${tags.join(", ")}`, 8, ly + 14); }
   ctx.save(); ctx.beginPath(); ctx.rect(L, 0, w - L - R, h); ctx.clip();
   const px = w - L - R, n = i1 - i0;
   s.chans.forEach((c, ci) => {
-    ctx.strokeStyle = phaseColor(c.label, ci); ctx.lineWidth = 1.3; ctx.beginPath(); let pen = false;
+    ctx.strokeStyle = phaseColor(c.label, ci); ctx.lineWidth = 1.3; ctx.setLineDash(c.tag ? [5, 3] : []); ctx.beginPath(); let pen = false;
     if (n > px * 2) { // min/max envelope per pixel column
       let col = -1, mn = 0, mx = 0, have = false;
       const flush = () => { if (!have) return; const X = L + col + .5; ctx.moveTo(X, y(mx)); ctx.lineTo(X, y(mn)); };
@@ -232,7 +267,7 @@ function drawStrip(cv) {
       for (let k = i0; k <= i1; k++) { const v = valueAt(c, k); if (v == null) { pen = false; continue; }
         pen ? ctx.lineTo(x(t[k]), y(v)) : ctx.moveTo(x(t[k]), y(v)); pen = true; }
     }
-    ctx.stroke();
+    ctx.stroke(); ctx.setLineDash([]);
   });
   ctx.restore();
   ctx.strokeStyle = "#d9dbe0"; ctx.strokeRect(L + .5, T + .5, w - L - R - 1, h - T - B - 1);
@@ -252,7 +287,7 @@ function drawBin(cv) {
     const y = 3 + r * ROW;
     if (r % 2) { ctx.fillStyle = "#f7f8f9"; ctx.fillRect(L, y, w - L - R, ROW); }
     ctx.fillStyle = css("--text");
-    let lab = b.channel.split(":").slice(-3).join(":");
+    let lab = (b.tag ? b.tag + " · " : "") + b.channel.replace(/^.* · /, "").split(":").slice(-3).join(":");
     while (ctx.measureText(lab).width > L - 12 && lab.length > 4) lab = "…" + lab.slice(2);
     ctx.fillText(lab, L - 6, y + 12);
     ctx.fillStyle = /operate|trip/i.test(b.channel) ? css("--bad") : /pickup/i.test(b.channel) ? css("--warn") : css("--petrol");
@@ -331,6 +366,62 @@ function phasors(k, angle, rAng) {
       const cell = (p, mm) => p ? `${fmt(mm)} ${esc(c.unit)} ∠ ${angle(p) != null ? fmt(angle(p), 1) : "–"}°` : "–";
       const pct = (a, b) => a != null && b ? fmt(100 * a / b, 1) + " %" : "–";
       return `<tr><td>${esc(s.group)} (${s.kind})</td><td class="num">${cell(z[0], m[0])}</td><td class="num">${cell(z[1], m[1])}</td><td class="num">${cell(z[2], m[2])}</td><td class="num">${pct(m[2], m[1])}</td><td class="num">${pct(m[0], m[1])}</td></tr>`; }).join("") + `</table>`;
+}
+
+// ---------- compare and calculate ----------
+const TAGS = ["B", "C", "D", "E", "F"];
+function wireCompare() {
+  $("#vCalcNames").innerHTML = J.channels.filter(c => c.ok && !c.derived).map(c => `<option value="[${esc(c.name)}]">`).join("");
+  $("#vOvGo").onclick = async () => {
+    const files = [...$("#vOvFiles").files]; if (!files.length) return window.showError("Choose the .cfg and .dat of the record to compare.");
+    addOverlay({files: await Promise.all(files.map(readFile))});
+  };
+  $("#vCalcGo").onclick = addCalc;
+  $("#vCalcF").addEventListener("keydown", e => { if (e.key === "Enter") addCalc(); });
+  listOverlays(); listCalcs();
+}
+window.viewerCompare = body => addOverlay(body); // used by the history table
+async function addOverlay(src) {
+  if (!J) return window.showError("Open a record first.");
+  const tag = TAGS.find(t => !J.overlays.some(o => o.tag === t)); if (!tag) return window.showError("Five records at most; remove one first.");
+  window.showError("");
+  try {
+    const o = await post("/api/viewer/overlay", {rec: J.rec, tag, mode: $("#vOvMode").value, offset_ms: parseFloat($("#vOvOff").value) || 0, ...src});
+    J.overlays.push(o);
+    const baseOf = n => n.replace(/^.* · /, "").replace(/:[^:]*$/, "");
+    o.channels.forEach(c => { J.channels.push({...c, ok: true, derived: true, tag, base: baseOf(c.name), health: [], re: [], im: []});
+      const orig = c.name.replace(/^.* · /, ""); if (S.sel.has(orig)) S.sel.add(c.name); });
+    o.binaries.forEach(b => J.binaries.push({...b, tag}));
+    buildPicker(); listOverlays(); layout();
+  } catch (e) { window.showError(String(e.message || e)); }
+}
+function listOverlays() {
+  $("#vOvList").innerHTML = J.overlays.map(o => `<div class="row" style="align-items:center;gap:10px;margin-top:4px"><span class="tag on">${esc(o.tag)}</span> <b>${esc(o.name)}</b>
+    <span class="vhelp" style="margin:0">${o.mode === "absolute" ? "by time stamps" : "by trigger"}, its trigger at ${fmt(o.offset_ms, 1)} ms · ${fmt(o.rate_hz, 0)} Hz · ${esc(o.sentence)}</span>
+    <button class="btn ghost" data-rmov="${esc(o.tag)}" style="padding:3px 10px">Remove</button></div>`).join("");
+  $("#vOvList").onclick = e => { const t = e.target.closest("[data-rmov]")?.dataset.rmov; if (!t) return;
+    J.overlays = J.overlays.filter(o => o.tag !== t); J.channels = J.channels.filter(c => c.tag !== t); J.binaries = J.binaries.filter(b => b.tag !== t);
+    [...S.sel].forEach(n => { if (!J.channels.some(c => c.name === n)) S.sel.delete(n); });
+    buildPicker(); listOverlays(); layout(); };
+}
+async function addCalc() {
+  if (!J) return;
+  const formula = $("#vCalcF").value.trim(); if (!formula) return window.showError("Type a formula.");
+  window.showError("");
+  try {
+    const c = await post("/api/viewer/calc", {rec: J.rec, formula, name: $("#vCalcName").value.trim()});
+    const name = "Calculated:" + c.name; J.channels = J.channels.filter(x => x.name !== name);
+    J.channels.push({name, group: "Calculated", label: c.name, unit: $("#vCalcUnit").value.trim(), ok: true, derived: true, calc: c.formula, health: [], y: c.y, yr: c.yr, re: [], im: []});
+    J.calcs = J.calcs.filter(x => x.name !== c.name).concat([c]); S.sel.add(name);
+    buildPicker(); listCalcs(); layout();
+  } catch (e) { window.showError(String(e.message || e)); }
+}
+function listCalcs() {
+  $("#vCalcList").innerHTML = J.calcs.map(c => `<div class="row" style="align-items:center;gap:10px;margin-top:4px"><b>${esc(c.name)}</b> <span class="mono">${esc(c.formula)}</span>
+    <button class="btn ghost" data-rmcalc="${esc(c.name)}" style="padding:3px 10px">Remove</button></div>`).join("");
+  $("#vCalcList").onclick = e => { const n = e.target.closest("[data-rmcalc]")?.dataset.rmcalc; if (n == null) return;
+    J.calcs = J.calcs.filter(c => c.name !== n); J.channels = J.channels.filter(c => c.name !== "Calculated:" + n); S.sel.delete("Calculated:" + n);
+    buildPicker(); listCalcs(); layout(); };
 }
 
 // ---------- fault summary ----------
@@ -476,6 +567,56 @@ function showTeax() {
   const groups = [...new Set(t.settings.flatMap(r => Object.keys(r.values)))].sort();
   $("#vSet").innerHTML = `<p class="vhelp" style="margin:0 0 8px">From ${esc(t.name)}. The record doesn't say which settings group was active.</p><table><tr><th>Function</th><th>Setting</th>${groups.map(g => `<th>Group ${esc(g)}</th>`).join("")}<th>Id</th></tr>` +
     t.settings.map(r => `<tr><td>${esc(r.path)}</td><td>${esc(r.name)}</td>${groups.map(g => `<td>${esc(r.values[g] ?? "")} ${r.values[g] != null ? esc(r.unit || "") : ""}</td>`).join("")}<td class="mono">${esc(r.uid)}</td></tr>`).join("") + `</table>`;
+}
+
+// ---------- record history ----------
+let H = null;
+async function loadHistory(body) {
+  const busy = $("#vHistBusy"); busy.style.display = "inline"; window.showError("");
+  try { H = await post("/api/history", body); showHistory(); }
+  catch (e) { window.showError(String(e.message || e)); }
+  finally { busy.style.display = "none"; }
+}
+$("#vHistDz").onclick = async () => {
+  const p = $("#vHistPath").value.trim(); if (!p) return window.showError("Enter the path of a .dz5 file.");
+  try { const a = await post("/api/dz5/open", {path: p}); loadHistory({id: a.id}); } catch (e) { window.showError(String(e.message || e)); }
+};
+$("#vHistGo").onclick = async () => {
+  const files = [...$("#vHistFiles").files]; if (!files.length) return window.showError("Choose the .cfg and .dat files.");
+  loadHistory({files: await Promise.all(files.map(readFile))});
+};
+function showHistory() {
+  const rows = H.rows; if (!rows.length) { $("#vHist").innerHTML = `<div class="empty">No records could be read.</div>`; return; }
+  const sets = [...new Set(rows.flatMap(r => Object.keys(r.peak_rms)))];
+  const cols = ["--s1", "--s2", "--s3", "--petrol"].map(css);
+  // trend: one point per record in time order; y = peak RMS per current set (log scale, sets differ by CT ratio)
+  const W = 1080, Ht = 230, Lm = 60, B = 34, T = 12, R = 12, n = rows.length;
+  const vals = rows.flatMap(r => Object.values(r.peak_rms)).filter(v => v != null && v > 0);
+  const lo = Math.pow(10, Math.floor(Math.log10(Math.min(...vals)))), hi = Math.pow(10, Math.ceil(Math.log10(Math.max(...vals))));
+  const X = i => Lm + (n === 1 ? 0.5 : i / (n - 1)) * (W - Lm - R), Y = v => T + (1 - (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * (Ht - T - B);
+  let svg = `<svg viewBox="0 0 ${W} ${Ht}" style="width:100%;display:block" role="img" aria-label="peak current per record">`;
+  for (let d = lo; d <= hi; d *= 10) svg += `<line x1="${Lm}" x2="${W - R}" y1="${Y(d)}" y2="${Y(d)}" stroke="#eef0f3"/><text x="${Lm - 6}" y="${Y(d) + 4}" font-size="11" fill="#5e6070" text-anchor="end">${d >= 1000 ? d / 1000 + "k" : d}</text>`;
+  rows.forEach((r, i) => { if (r.health_critical || r.health_warning) svg += `<rect x="${X(i) - 3}" y="${T}" width="6" height="${Ht - T - B}" fill="${r.health_critical ? "#fbe9ea" : "#fff3e0"}"><title>${esc(r.label)}: ${r.health_critical} critical, ${r.health_warning} warning data-health findings</title></rect>`; });
+  sets.forEach((g, si) => { let p = ""; rows.forEach((r, i) => { const v = r.peak_rms[g]; if (v > 0) p += (p ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1); });
+    svg += `<path d="${p}" fill="none" stroke="${cols[si % 4]}" stroke-width="1.5"/>`;
+    rows.forEach((r, i) => { const v = r.peak_rms[g]; if (v > 0) svg += `<circle cx="${X(i)}" cy="${Y(v)}" r="${r.operated.length ? 4.5 : 2.5}" fill="${r.operated.length ? css("--bad") : cols[si % 4]}" data-hrow="${i}" style="cursor:pointer"><title>${esc(r.label)} · ${esc(r.trigger_time)} · ${esc(g)} ${fmt(v)} A${r.operated.length ? " · operated: " + esc(r.operated.join(", ")) : ""}</title></circle>`; }); });
+  const every = Math.max(1, Math.ceil(n / 10));
+  rows.forEach((r, i) => { if (i % every === 0 || i === n - 1) svg += `<text x="${X(i)}" y="${Ht - 18}" font-size="10" fill="#5e6070" text-anchor="middle">${esc(r.label.replace("record ", "#"))}</text><text x="${X(i)}" y="${Ht - 6}" font-size="10" fill="#5e6070" text-anchor="middle">${esc((r.trigger_time || "").slice(0, 10))}</text>`; });
+  svg += `</svg>`;
+  const legend = sets.map((g, si) => `<span style="margin-right:14px"><i style="display:inline-block;width:14px;height:3px;background:${cols[si % 4]};vertical-align:middle;margin-right:5px"></i>${esc(g)}</span>`).join("") +
+    `<span style="margin-right:14px"><i style="display:inline-block;width:9px;height:9px;border-radius:5px;background:${css("--bad")};vertical-align:middle;margin-right:5px"></i>protection operated</span><span><i style="display:inline-block;width:9px;height:12px;background:#fbe9ea;vertical-align:middle;margin-right:5px"></i>data-health findings</span>`;
+  const table = `<table style="margin-top:12px"><tr><th>Record</th><th>Trigger time</th><th>Summary</th>${sets.map(g => `<th style="text-align:right">Peak ${esc(g)}</th>`).join("")}<th>Operated</th><th>Health</th><th></th></tr>` +
+    rows.map((r, i) => `<tr><td>${esc(r.label)}</td><td class="mono">${esc(r.trigger_time)}</td><td>${r.fault_type ? `<span class="tag on">${esc(r.fault_type)}</span> ` : ""}${esc(r.sentence)}</td>${sets.map(g => `<td class="num">${fmt(r.peak_rms[g])}</td>`).join("")}
+      <td>${r.operated.map(esc).join("<br>") || "–"}</td><td>${r.health_critical ? `<span class="tag critical">${r.health_critical}</span> ` : ""}${r.health_warning ? `<span class="tag warning">${r.health_warning}</span>` : ""}${!r.health_critical && !r.health_warning ? '<span class="tag ok">ok</span>' : ""}</td>
+      <td style="white-space:nowrap"><a href="#" data-hopen="${i}">Open</a> · <a href="#" data-hcmp="${i}">Compare</a></td></tr>`).join("") + `</table>`;
+  $("#vHist").innerHTML = `<div style="margin-top:14px"><b>Peak fundamental current per record</b> <span class="vhelp">(primary A, log scale; click a dot to open the record)</span></div>${svg}<div class="vhelp" style="margin:6px 0 0">${legend}</div>` +
+    (H.note ? `<p class="vhelp" style="margin:6px 0 0">${esc(H.note)}</p>` : "") + (H.errors.length ? `<ul class="vnotes">${H.errors.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : "") + table;
+  $("#vHist").onclick = e => {
+    const o = e.target.closest("[data-hopen],[data-hrow]"), c = e.target.closest("[data-hcmp]");
+    if (o) { e.preventDefault(); const r = rows[+(o.dataset.hopen ?? o.dataset.hrow)];
+      r.open.dz5 ? window.viewerOpen("/api/viewer/dz5", r.open.dz5) : window.viewerOpen("/api/viewer/history_open", r.open); }
+    if (c) { e.preventDefault(); const r = rows[+c.dataset.hcmp]; window.viewerCompare(r.open.dz5 ? {dz5: r.open.dz5} : r.open); }
+  };
 }
 
 window.addEventListener("resize", () => redraw());

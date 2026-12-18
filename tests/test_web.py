@@ -204,3 +204,31 @@ def test_viewer_f2_endpoints(ws, tmp_path):
     assert max(x for x in d["irest"][0] if x is not None) == pytest.approx(1.0, rel=0.03)
     assert max(x for x in d["idiff"][0][40:] if x is not None) < 0.05
     assert not math.isnan(d["curve"][0][1])
+
+
+def test_viewer_f3_endpoints(ws, tmp_path):
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from recgen import sine, write
+
+    def rec(name, rms):
+        an = {f"CT X:I {p}": ("A", sine(800, rms, d)) for p, d in zip("ABC", (0, -120, 120))}
+        return write(tmp_path / f"{name}.cfg", an, {})
+
+    a, b = rec("a", 100), rec("b", 200)
+    j = web.api_viewer(ws, {"files": [up(a), up(a.with_suffix(".dat"))]})
+    o = web.api_viewer_overlay(ws, {"rec": j["rec"], "files": [up(b), up(b.with_suffix(".dat"))], "offset_ms": 5})
+    ch = {c["name"]: c for c in o["channels"]}["B · CT X:I A"]
+    assert o["offset_ms"] == 5 and len(ch["y"]) == len(j["t_ms"])
+    assert ch["y"][0] is None and ch["yr"][400] == pytest.approx(200, rel=0.03)
+    c = web.api_viewer_calc(ws, {"rec": j["rec"], "formula": "[CT X:I A] * 2", "name": "double"})
+    assert c["used"] == ["CT X:I A"] and c["yr"][400] == pytest.approx(200, rel=0.03)
+    with pytest.raises(ValueError, match="no channel"):
+        web.api_viewer_calc(ws, {"rec": j["rec"], "formula": "[CT Y:I A]"})
+    h = web.api_history(ws, {"files": [up(p) for p in (a, a.with_suffix(".dat"), b, b.with_suffix(".dat"))]})
+    assert [r["label"] for r in h["rows"]] == ["a", "b"] and h["rows"][1]["peak_rms"]["CT X"] == pytest.approx(200, rel=0.03)
+    v = web.api_viewer_history_open(ws, h["rows"][1]["open"])
+    assert v["name"] == "b"
+    with pytest.raises(ValueError):
+        web.api_viewer_history_open(ws, {"hist": h["rows"][1]["open"]["hist"], "cfg": "../../etc/passwd"})

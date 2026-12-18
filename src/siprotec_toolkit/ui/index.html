@@ -138,6 +138,17 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
     <label class="f">Device settings, optional (TEA-X: 87T characteristic and the settings of the functions that picked up)<input type="file" id="vTeax" accept=".teax,.TEAX"></label>
     <button class="btn" id="vGo">Open</button><span class="busy" id="vBusy">Reading…</span>
   </div></div>
+  <details class="card" id="vHistCard"><summary style="cursor:pointer;font-weight:600;color:var(--ink)">Record history: every record of a relay on one page</summary>
+    <div class="row" style="margin-top:12px">
+      <label class="f">DIGSI archive (.dz5) path on this computer<input type="text" id="vHistPath" placeholder="C:\Users\...\project.dz5"></label>
+      <button class="btn" id="vHistDz">Read archive</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="f">or many COMTRADE records (choose all .cfg and .dat files at once)<input type="file" id="vHistFiles" multiple accept=".cfg,.dat,.CFG,.DAT"></label>
+      <button class="btn ghost" id="vHistGo">Read records</button><span class="busy" id="vHistBusy">Reading every record…</span>
+    </div>
+    <div id="vHist"></div>
+  </details>
   <div id="vOut"></div>
 </section>
 
