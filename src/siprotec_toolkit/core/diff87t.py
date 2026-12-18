@@ -131,6 +131,42 @@ def _txt(doc: TeaX, path_start: str, name: str, default: str = "") -> str:
     return default
 
 
+def transformer_sides(doc: TeaX) -> list[str]:
+    """Function groups with transformer-side ratings ('<group> > General > Rated apparent power')."""
+    out = []
+    for st in doc.settings:
+        fg, _, rest = st.path.partition(" > ")
+        if rest.startswith("General") and st.name == "Rated apparent power" and fg not in out:
+            out.append(fg)
+    return out
+
+
+def side_from_teax(doc: TeaX, fg: str, measuring_point: str) -> Side:
+    """One side's matching data; measuring_point is the COMTRADE channel prefix, e.g. 'CT 52T'."""
+    s_rated = _num(doc, f"{fg} > General", "Rated apparent power")
+    v_rated = _num(doc, f"{fg} > General", "Rated voltage")
+    vg = int(_num(doc, f"{fg} > General", "Vector group numeral"))
+    winding = _txt(doc, f"{fg} > General", "Winding configuration", "Y")
+    grounded = _txt(doc, f"{fg} > General", "Neutral point") == "grounded"
+    side_no = _txt(doc, f"{fg} > General", "Side number", "").replace("Side ", "")
+    measured = _txt(doc, "Transformer diff.", f"Meas. gnd. current side {side_no}", "no") == "yes"
+    eliminate = winding.upper().startswith(("Y", "Z")) and grounded and not measured
+    mp = measuring_point
+    return Side(fg, (f"{mp}:I A", f"{mp}:I B", f"{mp}:I C"), s_rated / (math.sqrt(3) * v_rated), vg, eliminate)
+
+
+def characteristic_from_teax(doc: TeaX) -> Characteristic:
+    base = "Transformer diff. > 87T diff. prot. 1"
+    return Characteristic(
+        threshold=_num(doc, f"{base} > I-DIFF", "Threshold"),
+        slope1=_num(doc, f"{base} > I-DIFF", "Slope 1"),
+        intersection1=_num(doc, f"{base} > I-DIFF", "Intersection 1 Irest"),
+        slope2=_num(doc, f"{base} > I-DIFF", "Slope 2"),
+        intersection2=_num(doc, f"{base} > I-DIFF", "Intersection 2 Irest"),
+        fast_threshold=_num(doc, f"{base} > I-DIFF fast", "Threshold"),
+    )
+
+
 def from_teax(doc: TeaX, side_channels: dict[str, str]) -> tuple[list[Side], Characteristic]:
     """Sides and characteristic from a 7UT8x export.
 
@@ -138,28 +174,14 @@ def from_teax(doc: TeaX, side_channels: dict[str, str]) -> tuple[list[Side], Cha
     measuring-point name used in the COMTRADE channel names, e.g.
     {"MV side": "CT 52T", "LV side": "CT XFMR"}.
     """
-    sides = []
-    for fg, mp in side_channels.items():
-        s_rated = _num(doc, f"{fg} > General", "Rated apparent power")
-        v_rated = _num(doc, f"{fg} > General", "Rated voltage")
-        vg = int(_num(doc, f"{fg} > General", "Vector group numeral"))
-        winding = _txt(doc, f"{fg} > General", "Winding configuration", "Y")
-        grounded = _txt(doc, f"{fg} > General", "Neutral point") == "grounded"
-        side_no = _txt(doc, f"{fg} > General", "Side number", "").replace("Side ", "")
-        measured = _txt(doc, "Transformer diff.", f"Meas. gnd. current side {side_no}", "no") == "yes"
-        eliminate = winding.upper().startswith(("Y", "Z")) and grounded and not measured
-        sides.append(Side(fg, (f"{mp}:I A", f"{mp}:I B", f"{mp}:I C"),
-                          s_rated / (math.sqrt(3) * v_rated), vg, eliminate))
-    base = "Transformer diff."
-    char = Characteristic(
-        threshold=_num(doc, f"{base} > 87T diff. prot. 1 > I-DIFF", "Threshold"),
-        slope1=_num(doc, f"{base} > 87T diff. prot. 1 > I-DIFF", "Slope 1"),
-        intersection1=_num(doc, f"{base} > 87T diff. prot. 1 > I-DIFF", "Intersection 1 Irest"),
-        slope2=_num(doc, f"{base} > 87T diff. prot. 1 > I-DIFF", "Slope 2"),
-        intersection2=_num(doc, f"{base} > 87T diff. prot. 1 > I-DIFF", "Intersection 2 Irest"),
-        fast_threshold=_num(doc, f"{base} > 87T diff. prot. 1 > I-DIFF fast", "Threshold"),
-    )
-    return sides, char
+    return [side_from_teax(doc, fg, mp) for fg, mp in side_channels.items()], characteristic_from_teax(doc)
+
+
+def characteristic_curve(char: Characteristic, irest_max: float, points: int = 60) -> list[tuple[float, float]]:
+    """(Irest, operate level) pairs from 0 to irest_max, including both corners, for plotting."""
+    xs = sorted({0.0, char.intersection1, char.intersection2, irest_max} |
+                {irest_max * i / points for i in range(points + 1)})
+    return [(x, char.operate_level(x)) for x in xs if x <= irest_max]
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,48 @@
+<tea-x:TEA-X_Document xmlns:tea-x="http://www.siemens.com/energy/2008/tea-x" xmlns:s5="http://www.siemens.com/energy/2008/tea-x/Siprotec5">
+  <tea-x:DocumentInfo created="2026-12-18T16:00:00" formatVersion="V02.03.00"/>
+  <tea-x:Projects><tea-x:Project displayName="LabXfmr"/></tea-x:Projects>
+  <tea-x:Applications><s5:Application internalName="x" applicationConfigVersion="V09.30.01">
+    <s5:FunctionGroup displayName="HV side">
+      <s5:Function displayName="General">
+        <s5:Setting visibleUniqueId="1.1" displayName="Rated apparent power" internalName="S" type="FLOAT"><s5:Group index="1" value="10000000"/></s5:Setting>
+        <s5:Setting visibleUniqueId="1.2" displayName="Rated voltage" internalName="V" type="FLOAT"><s5:Group index="1" value="69000"/></s5:Setting>
+        <s5:Setting visibleUniqueId="1.3" displayName="Vector group numeral" internalName="VG" type="INT"><s5:Group index="1" value="0"/></s5:Setting>
+        <s5:Setting visibleUniqueId="1.4" displayName="Winding configuration" internalName="W" type="ENUM"><s5:Group index="1" value="D"/></s5:Setting>
+        <s5:Setting visibleUniqueId="1.5" displayName="Side number" internalName="SN" type="ENUM"><s5:Group index="1" value="Side 1"/></s5:Setting>
+      </s5:Function>
+      <s5:Function displayName="51-B 1">
+        <s5:FunctionBlock displayName="Def T-1">
+          <s5:Setting visibleUniqueId="1.20" displayName="Threshold" internalName="Thr" type="FLOAT"><s5:Group index="1" value="250"/></s5:Setting>
+          <s5:Setting visibleUniqueId="1.21" displayName="Operate delay" internalName="Dl" type="FLOAT"><s5:Group index="1" value="0.5"/></s5:Setting>
+        </s5:FunctionBlock>
+      </s5:Function>
+    </s5:FunctionGroup>
+    <s5:FunctionGroup displayName="LV side">
+      <s5:Function displayName="General">
+        <s5:Setting visibleUniqueId="2.1" displayName="Rated apparent power" internalName="S" type="FLOAT"><s5:Group index="1" value="10000000"/></s5:Setting>
+        <s5:Setting visibleUniqueId="2.2" displayName="Rated voltage" internalName="V" type="FLOAT"><s5:Group index="1" value="13800"/></s5:Setting>
+        <s5:Setting visibleUniqueId="2.3" displayName="Vector group numeral" internalName="VG" type="INT"><s5:Group index="1" value="1"/></s5:Setting>
+        <s5:Setting visibleUniqueId="2.4" displayName="Winding configuration" internalName="W" type="ENUM"><s5:Group index="1" value="Y"/></s5:Setting>
+        <s5:Setting visibleUniqueId="2.5" displayName="Neutral point" internalName="NP" type="ENUM"><s5:Group index="1" value="grounded"/></s5:Setting>
+        <s5:Setting visibleUniqueId="2.6" displayName="Side number" internalName="SN" type="ENUM"><s5:Group index="1" value="Side 2"/></s5:Setting>
+      </s5:Function>
+    </s5:FunctionGroup>
+    <s5:FunctionGroup displayName="Transformer diff.">
+      <s5:Function displayName="General">
+        <s5:Setting visibleUniqueId="9.1" displayName="Meas. gnd. current side 2" internalName="MG2" type="ENUM"><s5:Group index="1" value="no"/></s5:Setting>
+      </s5:Function>
+      <s5:Function displayName="87T diff. prot. 1">
+        <s5:FunctionBlock displayName="I-DIFF">
+          <s5:Setting visibleUniqueId="9.10" displayName="Threshold" internalName="Thr" type="FLOAT"><s5:Group index="1" value="0.3"/></s5:Setting>
+          <s5:Setting visibleUniqueId="9.11" displayName="Slope 1" internalName="S1" type="FLOAT"><s5:Group index="1" value="0.3"/></s5:Setting>
+          <s5:Setting visibleUniqueId="9.12" displayName="Intersection 1 Irest" internalName="I1" type="FLOAT"><s5:Group index="1" value="0.67"/></s5:Setting>
+          <s5:Setting visibleUniqueId="9.13" displayName="Slope 2" internalName="S2" type="FLOAT"><s5:Group index="1" value="0.7"/></s5:Setting>
+          <s5:Setting visibleUniqueId="9.14" displayName="Intersection 2 Irest" internalName="I2" type="FLOAT"><s5:Group index="1" value="2.5"/></s5:Setting>
+        </s5:FunctionBlock>
+        <s5:FunctionBlock displayName="I-DIFF fast">
+          <s5:Setting visibleUniqueId="9.20" displayName="Threshold" internalName="Thr" type="FLOAT"><s5:Group index="1" value="7.5"/></s5:Setting>
+        </s5:FunctionBlock>
+      </s5:Function>
+    </s5:FunctionGroup>
+  </s5:Application></tea-x:Applications>
+</tea-x:TEA-X_Document>
