@@ -53,6 +53,8 @@ siprotec record data\comtrade\123_*.CFG        # health, phasors, events
 siprotec diff before.teax after.teax             # settings changes
 siprotec find PR01.teax "Definite-T 2"            # look up settings and ids
 siprotec scl "IEC station 1.scd"                  # GOOSE/SV, subscriptions, checks
+siprotec dz5 project.dz5                          # what a DIGSI archive holds
+siprotec dz5 project.dz5 --record 123             # analyse a record straight from the archive
 ```
 
 ### Record a DIGSI session for a training guide
@@ -76,7 +78,7 @@ siprotec-mcp      # stdio server
 
 Claude Code: `claude mcp add siprotec -- C:\path\to\siprotec-toolkit\.venv\Scripts\siprotec-mcp.exe`
 
-Tools: analyze_record, diff_teax, find_settings, edit_teax_copy (writes a new
+Tools: analyze_record, dz5_inventory, analyze_dz5_record, diff_teax, find_settings, edit_teax_copy (writes a new
 file only), check_scl, start_session, capture_step, build_guide.
 
 ## Data
