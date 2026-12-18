@@ -17,6 +17,7 @@ example a Drive URL: {"7SX82-85_V11_PDFpp2721-2760.pdf": "https://..."}.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -24,6 +25,21 @@ from pathlib import Path
 from typing import Iterable
 
 DEFAULT_DB = Path("data") / "manuals.db"
+
+
+def default_db() -> Path:
+    """Where the index is, whatever the working directory.
+
+    An MCP client starts the server in its own folder, so the relative data/manuals.db finds nothing there.
+    Order: $SIPROTEC_MANUALS_DB, then data/manuals.db in the working directory, then in any folder above this
+    package (the repo root for an editable or .venv install)."""
+    env = os.environ.get("SIPROTEC_MANUALS_DB")
+    if env:
+        return Path(env)
+    for base in (Path.cwd(), *Path(__file__).resolve().parents):
+        if (base / DEFAULT_DB).is_file():
+            return base / DEFAULT_DB
+    return DEFAULT_DB
 
 _SPLIT = re.compile(r"^(?P<doc>.+?)[ _-]*PDFpp(?P<first>\d+)-(?P<last>\d+)$", re.I)
 _HEADING = re.compile(r"^\s*(\d+(?:\.\d+){1,5})\s+([A-Z][^\n]{2,80})$", re.M)

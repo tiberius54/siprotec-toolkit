@@ -134,7 +134,7 @@ def derive_guide(
     out_folder: str,
     baseline_teax: str = "",
     scd_path: str = "",
-    manuals_db: str = "data/manuals.db",
+    manuals_db: str = "",
 ) -> dict:
     """Derive configuration steps from a finished project's TEA-X and write steplog.json, guide.md and guide.html.
 
@@ -153,7 +153,7 @@ def derive_guide(
         baseline=teax.load(baseline_teax) if baseline_teax else None,
         baseline_dev=teax_model.load(baseline_teax) if baseline_teax else None,
         scd=scl.load(scd_path) if scd_path else None,
-        refs=manuals.ref_finder(manuals_db, dev.device_type),
+        refs=manuals.ref_finder(manuals_db or manuals.default_db(), dev.device_type),
     )
     d = Path(out_folder)
     d.mkdir(parents=True, exist_ok=True)
@@ -163,15 +163,16 @@ def derive_guide(
 
 
 @server.tool()
-def search_manuals(query: str, document: str = "", limit: int = 5, manuals_db: str = "data/manuals.db") -> list[dict]:
+def search_manuals(query: str, document: str = "", limit: int = 5, manuals_db: str = "") -> list[dict]:
     """Search the indexed SIPROTEC/DIGSI manuals page by page. Returns document, page, section, snippet and link.
 
     document narrows to titles containing that text (e.g. "7SX8", "6MU8", "DIGSI").
-    Index first with: siprotec manuals index <folder of PDFs>.
+    Index first with: siprotec manuals index <folder of PDFs>. manuals_db defaults to the repo's
+    data/manuals.db (or $SIPROTEC_MANUALS_DB), not the client's working folder.
     """
     from siprotec_toolkit.knowledge import manuals
 
-    return [asdict(h) for h in manuals.search_any(query, manuals_db, limit=limit, doc=document)]
+    return [asdict(h) for h in manuals.search_any(query, manuals_db or manuals.default_db(), limit=limit, doc=document)]
 
 
 def main() -> None:

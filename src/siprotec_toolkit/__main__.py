@@ -106,7 +106,7 @@ def cmd_derive(argv: list[str]) -> None:
 
     baseline = _opt(argv, "--baseline")
     scd = _opt(argv, "--scd")
-    db = _opt(argv, "--manuals", str(manuals.DEFAULT_DB))
+    db = _opt(argv, "--manuals", str(manuals.default_db()))
     overrides = _opt(argv, "--overrides", str(review.DEFAULT_OVERRIDES))
     template_name = _opt(argv, "--template-name", "")
     src, out = argv
@@ -131,7 +131,7 @@ def cmd_derive(argv: list[str]) -> None:
 def cmd_manuals(argv: list[str]) -> None:
     from siprotec_toolkit.knowledge import manuals
 
-    db = _opt(argv, "--db", str(manuals.DEFAULT_DB))
+    db = _opt(argv, "--db", str(manuals.default_db()))
     if argv[0] == "index":
         done = manuals.index_folder(argv[1], db)
         print(f"indexed {len(done)} file(s); {len(manuals.documents(db))} document(s) in {db}")

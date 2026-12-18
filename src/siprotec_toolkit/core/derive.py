@@ -263,6 +263,17 @@ def _port_steps(dev: Device, ap, base_ap, settings: TeaX | None, baseline: TeaX 
     return steps
 
 
+def _summation_groups(dev: Device) -> set[str]:
+    """Function groups fed by two or more process-bus current measuring points (current summation).
+    On non-synchronized samples every function in such a group blocks (SIPROTEC 5 Process Bus manual, 7.2)."""
+    count: dict[str, int] = {}
+    for mp in dev.measuring_points:
+        if mp.process_bus and mp.type == "Current":
+            for g in mp.feeds:
+                count[g] = count.get(g, 0) + 1
+    return {g for g, n in count.items() if n >= 2}
+
+
 def _fp_note(dev: Device) -> str:
     """Function points the process-bus functions take (SIPROTEC 5 Process Bus manual)."""
     protos = {p for a in dev.access_points for p in a.protocols}
@@ -1049,6 +1060,7 @@ def derive(
     steps += _added_signal_steps(dev, baseline_dev)
 
     # 4. measuring points
+    summed = _summation_groups(dev)
     for mp in dev.measuring_points:
         src = "process bus (subscribed sampled values)" if mp.process_bus else ", ".join(f"{c} {t}" for c, t in mp.terminals)
         ch = [{"param": "Measuring point", "from": None, "to": f"{mp.name}: {mp.type}, {mp.connection}"},
@@ -1064,6 +1076,10 @@ def derive(
             how, ch,
             notes=(("The cell shows 'Source not configured in system configurator' until the SV subscription is "
                     "made. " if mp.process_bus else "") +
+                   ("".join(f"{g} sums two or more process-bus current measuring points, so if the samples lose "
+                            "time synchronization every function in that group blocks, not only directional "
+                            "and differential ones; keep the PTP grandmaster redundant. "
+                            for g in mp.feeds if g in summed) if mp.process_bus and mp.type == "Current" else "") +
                    ("Groups copied into a bay lost their connections, so connect them here. "
                     if any(g.bay and g.name in mp.feeds for g in dev.function_groups) else
                     "Connections the template already has need no change.")),

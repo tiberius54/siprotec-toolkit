@@ -155,3 +155,35 @@ def test_bay_user_block_and_cleanup_steps():
     assert blk[1] == {"param": "Signal Position", "from": None, "to": "Double-point indication (DPS), data object Pos, source BinaryInput 1.1 (H)"}
     assert "Clean up the charts and display pages after deleting the switches" in steps
     assert steps["Set Bay F1"]["verified_changes"][0]["param"] == "General: Bay-related sw.auth."
+
+
+def test_current_summation_on_process_bus_is_flagged():
+    import copy
+    from siprotec_toolkit.formats.teax_model import MeasuringPoint
+
+    d = teax_model.load(DEV)
+    assert derive._summation_groups(d) == set()
+    d2 = copy.deepcopy(d)
+    pb = next(m for m in d2.measuring_points if m.process_bus and m.type == "Current")
+    assert pb.feeds, "fixture process-bus measuring point feeds a group"
+    d2.measuring_points.append(MeasuringPoint("CT2", "Current", "3-phase", [("X", "PBClient")], list(pb.feeds)))
+    assert derive._summation_groups(d2) == set(pb.feeds)
+    log = derive.derive(teax.load(DEV), d2, session_id="t")
+    step = next(s for s in log["steps"] if s["action"].startswith("Route measuring point CT2"))
+    assert "every function in that group blocks" in step["notes"]
+
+
+def test_manuals_db_found_from_any_folder(tmp_path, monkeypatch):
+    from siprotec_toolkit.knowledge import manuals
+
+    monkeypatch.setenv("SIPROTEC_MANUALS_DB", str(tmp_path / "m.db"))
+    assert manuals.default_db() == tmp_path / "m.db"
+    monkeypatch.delenv("SIPROTEC_MANUALS_DB")
+    root = tmp_path / "repo"
+    (root / "data").mkdir(parents=True)
+    (root / "data" / "manuals.db").write_bytes(b"")
+    monkeypatch.chdir(root)
+    assert manuals.default_db().resolve() == (root / "data" / "manuals.db").resolve()
+    monkeypatch.chdir(tmp_path)  # an MCP client's own folder: falls back to the package's parents, else relative
+    assert manuals.default_db() in (manuals.DEFAULT_DB, *[p / manuals.DEFAULT_DB for p in
+                                                         __import__("pathlib").Path(manuals.__file__).resolve().parents])
