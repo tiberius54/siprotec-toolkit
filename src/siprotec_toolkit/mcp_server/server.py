@@ -18,7 +18,7 @@ from siprotec_toolkit.core import fault_analysis as fa
 from siprotec_toolkit.core import record_health as rh
 from siprotec_toolkit.core import scl_checks as sc
 from siprotec_toolkit.core import settings_diff as sd
-from siprotec_toolkit.formats import comtrade, scl, teax
+from siprotec_toolkit.formats import comtrade, dz5, scl, teax
 from siprotec_toolkit.formats.teax_write import edit_file
 from siprotec_toolkit.generators import guide
 
@@ -35,10 +35,7 @@ server = MCPServer(
 _recorders: dict[str, Recorder] = {}
 
 
-@server.tool()
-def analyze_record(cfg_path: str) -> dict:
-    """Health check, phase-current phasors and event sequence for a COMTRADE record (.cfg)."""
-    rec = comtrade.load(cfg_path)
+def _record_summary(rec) -> dict:
     phases = [c.name for c in rec.analogs if c.name.endswith((":I A", ":I B", ":I C")) and c.scaling_is_finite]
     return {
         "station": rec.station, "device": rec.device_id, "start": str(rec.start),
@@ -47,6 +44,30 @@ def analyze_record(cfg_path: str) -> dict:
         "phasors": [asdict(p) for p in fa.phasor_summary(rec, phases)] if phases else [],
         "events": [asdict(e) for e in fa.sequence_of_events(rec)],
     }
+
+
+@server.tool()
+def analyze_record(cfg_path: str) -> dict:
+    """Health check, phase-current phasors and event sequence for a COMTRADE record (.cfg)."""
+    return _record_summary(comtrade.load(cfg_path))
+
+
+@server.tool()
+def dz5_inventory(archive_path: str) -> dict:
+    """What a DIGSI 5 project archive (.dz5) holds, read without DIGSI: DIGSI version, devices,
+    IEC 61850 station files and fault records. Device settings are not readable from a .dz5;
+    use a TEA-X export for those."""
+    with dz5.Archive(archive_path) as arc:
+        inv = arc.inventory()
+    return {**asdict(inv), "records": [r.number for r in inv.records]}
+
+
+@server.tool()
+def analyze_dz5_record(archive_path: str, record_number: int) -> dict:
+    """Health check, phasors and event sequence for a fault record inside a .dz5, decoded
+    from the relay's own record files (no DIGSI or COMTRADE export needed)."""
+    with dz5.Archive(archive_path) as arc:
+        return _record_summary(arc.record(record_number))
 
 
 @server.tool()

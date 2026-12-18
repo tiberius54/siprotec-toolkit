@@ -1,6 +1,8 @@
 """Command line: python -m siprotec_toolkit <command> ...
 
   record <file.cfg> [...]     health check, phasors and event list per record
+  dz5 <archive.dz5> [--record N ...]
+                              what a DIGSI project archive holds; analyse its fault records without DIGSI
   diff <a.teax> <b.teax>      settings that differ between two exports
   find <file.teax> <text>     settings whose name or path contains text
   scl <file.scd>              IEDs, GOOSE/SV control blocks, subscriptions, station checks
@@ -25,36 +27,55 @@ from siprotec_toolkit.core import fault_analysis as fa
 from siprotec_toolkit.core import record_health as rh
 from siprotec_toolkit.core import scl_checks as sc
 from siprotec_toolkit.core import settings_diff as sd
-from siprotec_toolkit.formats import comtrade, scl, teax
+from siprotec_toolkit.formats import comtrade, dz5, scl, teax
 
 PHASE_CURRENT = (":I A", ":I B", ":I C")
 
 
 def cmd_record(paths: list[str]) -> None:
     for p in paths:
-        rec = comtrade.load(p)
-        print(f"# {rec.header.get('Fault number', p)}  {rec.start}  trigger: {rec.header.get('Trigger name', '?')}")
-        print(f"  {rec.station} / {rec.device_id}, {rec.n_samples} samples at {rec.rates[0][0]:g} Hz, {rec.line_freq:g} Hz system")
+        _print_record(comtrade.load(p), p)
 
-        findings = rh.check_record(rec)
-        print(f"\n  Health: {len(findings)} finding(s)")
-        grouped: dict[tuple[str, str], list[str]] = {}
-        for f in findings:
-            grouped.setdefault((f.severity, f.rule), []).append(f.channel)
-        for (sev, rule), chans in sorted(grouped.items()):
-            print(f"   [{sev}] {rule}: {len(chans)} channel(s), e.g. {chans[0]}")
 
-        names = [c.name for c in rec.analogs if c.name.endswith(PHASE_CURRENT) and c.scaling_is_finite]
-        if names:
-            print("\n  Phase currents (fundamental RMS, primary)")
-            for s in fa.phasor_summary(rec, names):
-                print(f"   {s.channel:28s} pre-trigger {s.pre_fault:9.1f} {s.unit}   max {s.peak:9.1f} {s.unit} at {s.peak_t_ms:+.1f} ms")
+def _print_record(rec: comtrade.Record, label: str) -> None:
+    print(f"# {rec.header.get('Fault number', rec.header.get('record', label))}  {rec.start}  trigger: {rec.header.get('Trigger name', '?')}")
+    print(f"  {rec.station} / {rec.device_id}, {rec.n_samples} samples at {rec.rates[0][0]:g} Hz, {rec.line_freq:g} Hz system")
 
-        events = [e for e in fa.sequence_of_events(rec) if e.t_ms >= 0]
-        print(f"\n  Events from trigger ({len(events)})")
-        for e in events:
-            print(f"   {e.t_ms:+8.1f} ms  {'ON ' if e.state else 'off'}  {e.channel}")
-        print()
+    findings = rh.check_record(rec)
+    print(f"\n  Health: {len(findings)} finding(s)")
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for f in findings:
+        grouped.setdefault((f.severity, f.rule), []).append(f.channel)
+    for (sev, rule), chans in sorted(grouped.items()):
+        print(f"   [{sev}] {rule}: {len(chans)} channel(s), e.g. {chans[0]}")
+
+    names = [c.name for c in rec.analogs if c.name.endswith(PHASE_CURRENT) and c.scaling_is_finite]
+    if names:
+        print("\n  Phase currents (fundamental RMS, primary)")
+        for s in fa.phasor_summary(rec, names):
+            print(f"   {s.channel:28s} pre-trigger {s.pre_fault:9.1f} {s.unit}   max {s.peak:9.1f} {s.unit} at {s.peak_t_ms:+.1f} ms")
+
+    events = [e for e in fa.sequence_of_events(rec) if e.t_ms >= 0]
+    print(f"\n  Events from trigger ({len(events)})")
+    for e in events:
+        print(f"   {e.t_ms:+8.1f} ms  {'ON ' if e.state else 'off'}  {e.channel}")
+    print()
+
+
+def cmd_dz5(argv: list[str]) -> None:
+    path, numbers = argv[0], [int(n) for n in argv[2:]] if argv[1:2] == ["--record"] else []
+    with dz5.Archive(path) as arc:
+        if numbers:
+            for n in numbers:
+                _print_record(arc.record(n), f"record {n}")
+            return
+        inv = arc.inventory()
+        print(f"{inv.project}  (DIGSI {inv.digsi_version or '?'})")
+        print(f"  devices with a DIGSI log: {', '.join(inv.device_logs) or 'none'}")
+        print(f"  IEC 61850 station files: {', '.join(inv.scd) or 'none'}")
+        print(f"  fault records: {len(inv.records)}"
+              + (f" (numbers {inv.records[0].number}..{inv.records[-1].number})" if inv.records else ""))
+        print("  device settings: in the DIGSI object store (not readable); export a TEA-X per device")
 
 
 def cmd_diff(a: str, b: str) -> None:
@@ -214,6 +235,9 @@ def main(argv: list[str]) -> int:
         return 0
     if argv[:1] == ["manuals"] and len(argv) >= 3 and argv[1] in ("index", "search"):
         cmd_manuals(argv[1:])
+        return 0
+    if argv[:1] == ["dz5"] and len(argv) >= 2:
+        cmd_dz5(argv[1:])
         return 0
     if len(argv) >= 2 and argv[0] == "record":
         cmd_record(argv[1:])
