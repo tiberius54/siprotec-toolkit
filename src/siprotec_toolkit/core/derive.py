@@ -671,6 +671,33 @@ def _user_block_steps(dev: Device, base: Device | None) -> list[_Step]:
     return out
 
 
+def _external_signal_steps(dev: Device, base: Device | None) -> list[_Step]:
+    """External signals are GOOSE receive points added to an existing function (e.g. the breaker's XCBR)."""
+    have = {x.internal for x in base.external_signals} if base is not None else set()
+    in_blocks = {x.internal for u in dev.user_blocks for x in u.signals}
+    new = [x for x in dev.external_signals if x.internal not in have and x.internal not in in_blocks]
+    if not new:
+        return []
+    by_ln: dict[str, list] = defaultdict(list)
+    for x in new:
+        path = dev.external_paths.get(x.internal, "")
+        by_ln["/".join(path.split("/")[1:3]) or "?"].append(x)
+    out = []
+    for ln, xs in by_ln.items():
+        out.append(_Step(
+            STAGES[2], f"Add the external GOOSE receive signals to {ln}",
+            (f"Project tree > {dev.name} > Information routing: right-click the function block that holds {ln} "
+             "(e.g. the circuit-breaker group's Circuit break.) > Add new signal > External signals"),
+            [{"param": f"External signal {x.name}", "from": None,
+              "to": f"{x.kind.replace(' (from GOOSE)', '')}, IEC 61850 name {x.internal}"} for x in xs],
+            why="A GOOSE subscription needs a receiving signal in the subscriber; external signals are those "
+                "receive points, and they appear as data objects of the logical node in the SCD.",
+            notes="Without them the GOOSE subscription step has no destination to drop on.",
+            topic="external signal GOOSE receive add new signal", manual="digsi",
+        ))
+    return out
+
+
 def _cleanup_steps(dev: Device, base: Device | None) -> list[_Step]:
     """Deleting switch function groups leaves CFC interlocking charts and display-page objects behind,
     and DIGSI refuses the TEA-X export while those inconsistencies remain."""
@@ -864,6 +891,7 @@ def derive(
     n_del = sum(1 for x in fn_steps if x.action.startswith("Delete"))
     steps += fn_steps[:n_del] + _cleanup_steps(dev, baseline_dev) + _bay_steps(dev, baseline_dev) + fn_steps[n_del:]
     steps += _user_block_steps(dev, baseline_dev)
+    steps += _external_signal_steps(dev, baseline_dev)
 
     # 4. measuring points
     for mp in dev.measuring_points:
@@ -952,7 +980,10 @@ def derive(
              {"param": "IEC edition", "from": None, "to": (scd.edition if scd is not None else None)},
              {"param": "Assigned device", "from": None, "to": dev.name}],
             why="Only devices assigned to an IEC 61850 station can exchange GOOSE and sampled values; the SCD file is what the System Configurator edits.",
-            notes=("If the station already exists (made in the other device's guide), skip Add new station and only "
+            notes=("Finish all device steps of both devices first: if a device is changed and exported to the "
+                   "System Configurator again, its GOOSE addresses, datasets and subscriptions there are removed "
+                   "and must be redone. "
+                   "If the station already exists (made in the other device's guide), skip Add new station and only "
                    "assign this device: '>' moves the selected device, '>>' moves all. DIGSI proposes the newest "
                    "edition (2.2 in V11) under Properties > Details > IEC Edition; set the edition listed here "
                    "before creating the SCD. Saving the SCD opens the IEC 61850 System Configurator."),

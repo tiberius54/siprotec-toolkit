@@ -153,6 +153,8 @@ class Device:
     bays: list[Bay] = field(default_factory=list)
     user_blocks: list[UserBlock] = field(default_factory=list)
     iec_structure: dict[str, str] = field(default_factory=dict)  # IEC61850Structure view attributes
+    external_signals: list[UserSignal] = field(default_factory=list)  # GOOSE receive signals added to functions
+    external_paths: dict[str, str] = field(default_factory=dict)  # signal internal name -> IED/LD/LN/DO
 
     @property
     def device_type(self) -> str:
@@ -284,6 +286,11 @@ def load(path: str | Path) -> Device:
             elif tag == "Signal" and cur_ub is not None and parent == "FunctionBlock":
                 cur_ub.signals.append(UserSignal(el.get("displayName", ""), el.get("internalName", ""),
                                                  el.get("applicationLibItemName", "")))
+            elif tag == "ExternalSignal" and cur_ub is None:
+                sig = UserSignal(el.get("displayName", ""), el.get("internalName", ""),
+                                 el.get("applicationLibItemName", ""))
+                dev.external_signals.append(sig)
+                dev.external_paths[sig.internal] = el.get("iecSourcePath", "")
             elif tag == "SignalSource" and cur_ub is not None and parent == "Signal" and cur_ub.signals:
                 cur_ub.signals[-1].sources.append(
                     f"{el.get('ioType', '')} {el.get('internalName', '')} ({el.get('value', '')})")
