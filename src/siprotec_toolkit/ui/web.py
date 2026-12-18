@@ -34,6 +34,14 @@ from siprotec_toolkit.formats.teax_write import edit_file
 
 MAX_BODY = 200 * 1024 * 1024
 WAVE_POINTS = 1200
+VIEWER_POINTS = 60000  # above this the viewer gets every k-th sample
+
+
+def _sig(v: float | None, digits: int = 6) -> float | None:
+    """Round to significant digits to keep the JSON small; NaN/inf/None become None."""
+    if v is None or not math.isfinite(v):
+        return None
+    return float(f"{v:.{digits}g}")
 
 
 def _clean(obj):
@@ -90,6 +98,66 @@ def api_record(ws: Workspace, body: dict) -> dict:
         "phasors": [asdict(p) for p in fa.phasor_summary(rec, [c.name for c in phases])] if phases else [],
         "events": [asdict(e) for e in fa.sequence_of_events(rec)],
         "wave": {"t_ms": [(t - t0) * 1000 for t in times[::step]], "series": waves},
+    })
+
+
+def api_viewer(ws: Workspace, body: dict) -> dict:
+    """Everything the Fault viewer tab draws: samples, phasors and sequence
+    components per sample, and the binaries that change. All math is in
+    core.fault_analysis; the page only indexes and rotates for display."""
+    sub = f"view{len(list(ws.dir.glob('view*')))}"
+    paths = [ws.save(f, sub) for f in body["files"]]
+    cfg = next((p for p in paths if p.suffix.lower() == ".cfg"), None)
+    if not cfg:
+        raise ValueError("choose the .cfg and .dat files of a record (and the .hdr if you have it)")
+    rec = comtrade.load(cfg)
+    times = rec.times_s()
+    trig = fa.trigger_index(rec)
+    t0 = times[trig] if times else 0.0
+    step = max(1, -(-rec.n_samples // VIEWER_POINTS))
+    n = fa.samples_per_cycle(rec)
+    cps = rec.line_freq / rec.rates[0][0]
+    health: dict[str, list[str]] = {}
+    for f in rh.check_record(rec):
+        health.setdefault(f.channel, []).append(f.rule)
+
+    series: dict[str, list[complex | None]] = {}
+    channels = []
+    for c in rec.analogs:
+        head, _, tail = c.name.rpartition(":")
+        ok = c.scaling_is_finite
+        v = c.values()
+        ph = fa.phasor_series(v, n, cps) if ok else [None] * len(v)
+        series[c.name] = ph
+        ratio = c.primary / c.secondary if c.secondary else 1.0
+        channels.append({
+            "name": c.name, "group": head or c.name, "label": tail or c.name, "unit": c.unit, "ps": c.ps,
+            "to_primary": ratio if c.ps == "S" else 1.0, "to_secondary": 1.0 / ratio if c.ps == "P" and ratio else 1.0,
+            "ok": ok, "health": health.get(c.name, []),
+            "y": [_sig(x) for x in v[::step]] if ok else [],
+            "re": [_sig(z.real) if z is not None else None for z in ph[::step]] if ok else [],
+            "im": [_sig(z.imag) if z is not None else None for z in ph[::step]] if ok else [],
+        })
+    sets = []
+    for ps in fa.phase_sets(rec):
+        a, b, c = (series[x] for x in ps.channels)
+        seq: dict[str, list] = {k: [] for k in ("re0", "im0", "re1", "im1", "re2", "im2")}
+        for k in range(0, rec.n_samples, step):
+            if a[k] is None or b[k] is None or c[k] is None:
+                for lst in seq.values():
+                    lst.append(None)
+                continue
+            for i, z in enumerate(fa.symmetrical(a[k], b[k], c[k])):
+                seq[f"re{i}"].append(_sig(z.real))
+                seq[f"im{i}"].append(_sig(z.imag))
+        sets.append({"group": ps.group, "kind": ps.kind, "channels": list(ps.channels), **seq})
+    return _clean({
+        "station": rec.station, "device": rec.device_id, "start": str(rec.start), "header": rec.header,
+        "samples": rec.n_samples, "rate_hz": rec.rates[0][0], "line_hz": rec.line_freq, "step": step,
+        "digitals": len(rec.digitals),
+        "t_ms": [round((t - t0) * 1000, 4) for t in times[::step]],
+        "channels": channels, "sets": sets,
+        "binaries": [asdict(b) for b in fa.binary_traces(rec)],
     })
 
 
@@ -223,13 +291,14 @@ def api_review_save(roots: dict[str, Path | None], body: dict) -> dict:
     return {"saved": n, "reviewed": len(review)}
 
 
-ROUTES = {"/api/record": api_record, "/api/diff": api_diff, "/api/find": api_find,
+ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer, "/api/diff": api_diff, "/api/find": api_find,
           "/api/edit": api_edit, "/api/scl": api_scl}
 
 
 def make_handler(ws: Workspace, sessions_root: Path, guides_root: Path | None = None):
     roots = {"recorded": sessions_root, "derived": guides_root}
     page = resources.files("siprotec_toolkit.ui").joinpath("index.html").read_bytes()
+    viewer_js = resources.files("siprotec_toolkit.ui").joinpath("viewer.js").read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = f"siprotec-ui/{__version__}"
@@ -252,6 +321,8 @@ def make_handler(ws: Workspace, sessions_root: Path, guides_root: Path | None = 
             path = urlparse(self.path).path
             if path in ("/", "/index.html"):
                 return self._send(200, page, "text/html; charset=utf-8")
+            if path == "/viewer.js":
+                return self._send(200, viewer_js, "text/javascript; charset=utf-8")
             if path == "/api/info":
                 return self._json(200, {"version": __version__})
             if path == "/api/sessions":

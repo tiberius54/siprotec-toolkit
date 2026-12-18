@@ -32,6 +32,21 @@ def test_record(ws):
     assert j["wave"]["series"] and len(j["wave"]["t_ms"]) == len(j["wave"]["series"][0]["y"])
 
 
+def test_viewer(ws):
+    files = [up(FIX / "comtrade" / f"synthetic.{e}") for e in ("cfg", "dat", "hdr")]
+    j = web.api_viewer(ws, {"files": files})
+    json.dumps(j, allow_nan=False)
+    n = len(j["t_ms"])
+    good = {c["name"]: c for c in j["channels"]}["CT X:I A"]
+    assert good["ok"] and len(good["y"]) == len(good["re"]) == n
+    assert good["re"][0] is None and abs(complex(good["re"][150], good["im"][150])) == pytest.approx(100, rel=0.02)
+    assert good["to_secondary"] == pytest.approx(5 / 600)
+    bad = {c["name"]: c for c in j["channels"]}["Diff:I diff.:phs A"]
+    assert not bad["ok"] and "non_finite_scaling" in bad["health"]
+    assert [b["channel"] for b in j["binaries"]] == ["Prot:Pickup", "CB:Trip"]
+    assert j["sets"] == []
+
+
 def test_diff_find_edit(ws):
     j = web.api_diff(ws, {"a": up(FIX / "teax" / "before.teax"), "b": up(FIX / "teax" / "after.teax")})
     assert len(j["changes"]) == 2
@@ -52,6 +67,7 @@ def test_server_serves_page_and_refuses_cross_origin(ws, tmp_path):
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
         assert b"Relay Engineering" in urllib.request.urlopen(base + "/").read()
+        assert b"api/viewer" in urllib.request.urlopen(base + "/viewer.js").read()
         assert json.loads(urllib.request.urlopen(base + "/api/sessions").read())["sessions"] == []
         req = urllib.request.Request(base + "/api/scl", data=b"{}", headers={"Origin": "http://evil.example"})
         with pytest.raises(urllib.error.HTTPError) as e:

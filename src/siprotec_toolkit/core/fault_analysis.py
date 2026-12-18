@@ -100,3 +100,97 @@ def phasor_summary(rec: Record, name_parts: list[str], primary: bool = True) -> 
         peak, at = max(finite) if finite else (math.nan, 0)
         out.append(PhasorSummary(ch.name, ch.unit, pre, peak * ratio, round((times[at] - times[trig]) * 1000, 2)))
     return out
+
+
+# ---- Viewer support: phasor series, symmetrical components, binary intervals --
+
+A = cmath.exp(2j * math.pi / 3)
+_RESYNC = 256  # recompute a window exactly this often so float error can't build up
+
+
+def phasor_series(values: list[float], n: int, cycles_per_sample: float) -> list[complex | None]:
+    """Fundamental phasor (RMS) of the one-cycle window ending at each sample.
+
+    Element k is the phasor of values[k-n+1 .. k], or None for the first n-1
+    samples and for any window that holds a NaN. Same result as `phasor`,
+    computed with a sliding DFT so long records stay fast.
+    """
+    w = 2 * math.pi * cycles_per_sample
+    back = cmath.exp(1j * w)
+    last = cmath.exp(-1j * w * (n - 1))
+    scale = math.sqrt(2) / n
+    out: list[complex | None] = [None] * len(values)
+    acc: complex | None = None
+    for end in range(n, len(values) + 1):
+        new, old = values[end - 1], values[end - n - 1] if end > n else 0.0
+        if acc is None or (end - n) % _RESYNC == 0 or math.isnan(new) or math.isnan(old):
+            window = values[end - n : end]
+            if any(math.isnan(v) for v in window):
+                acc = None
+                continue
+            acc = sum(v * cmath.exp(-1j * w * k) for k, v in enumerate(window))
+        else:
+            acc = (acc - old) * back + new * last
+        out[end - 1] = acc * scale
+    return out
+
+
+def symmetrical(a: complex, b: complex, c: complex) -> tuple[complex, complex, complex]:
+    """Zero, positive and negative sequence of three phase phasors (ABC rotation)."""
+    return ((a + b + c) / 3, (a + A * b + A * A * c) / 3, (a + A * A * b + A * c) / 3)
+
+
+@dataclass(frozen=True)
+class PhaseSet:
+    group: str  # e.g. "CT XFMR"
+    kind: str  # "I" or "V"
+    channels: tuple[str, str, str]  # full names of phases A, B, C
+
+
+def phase_sets(rec: Record) -> list[PhaseSet]:
+    """Three-phase groups named '<group>:I A/B/C' or '<group>:V A/B/C' (SIPROTEC 5 export names)."""
+    names = {c.name for c in rec.analogs}
+    out = []
+    for c in rec.analogs:
+        head, sep, tail = c.name.rpartition(":")
+        if sep and tail in ("I A", "V A"):
+            kind = tail[0]
+            trio = tuple(f"{head}:{kind} {p}" for p in "ABC")
+            if all(t in names for t in trio):
+                out.append(PhaseSet(head, kind, trio))  # type: ignore[arg-type]
+    return out
+
+
+@dataclass(frozen=True)
+class BinaryTrace:
+    channel: str
+    initial: int
+    on: list[tuple[float, float]]  # (start_ms, end_ms) relative to trigger, for every stretch at 1
+
+
+def binary_traces(rec: Record, only_active: bool = True) -> list[BinaryTrace]:
+    """Stretches at state 1 for each digital channel, in record order.
+
+    With only_active, channels that stay 0 for the whole record are left
+    out; SIPROTEC records carry 100+ binaries and most never move.
+    """
+    times = rec.times_s()
+    if not times:
+        return []
+    t0 = times[trigger_index(rec)]
+    ms = [round((t - t0) * 1000, 3) for t in times]
+    end_ms = ms[-1] + (ms[-1] - ms[-2] if len(ms) > 1 else 0.0)
+    out = []
+    for ch in rec.digitals:
+        on, start = [], None
+        for i, s in enumerate(ch.states):
+            if s and start is None:
+                start = ms[i]
+            elif not s and start is not None:
+                on.append((start, ms[i]))
+                start = None
+        if start is not None:
+            on.append((start, end_ms))
+        if on or not only_active:
+            out.append(BinaryTrace(ch.name, ch.states[0] if ch.states else 0, on))
+    return out
