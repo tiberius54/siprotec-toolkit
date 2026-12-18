@@ -25,9 +25,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from siprotec_toolkit import __version__
 from siprotec_toolkit.capture import steplog
+from siprotec_toolkit.core import calc
 from siprotec_toolkit.core import diff87t as d87
 from siprotec_toolkit.core import fault_analysis as fa
 from siprotec_toolkit.core import fault_summary as fsum
+from siprotec_toolkit.core import history as hist
+from siprotec_toolkit.core import overlay as ov
 from siprotec_toolkit.core import record_health as rh
 from siprotec_toolkit.core import scl_checks as sc
 from siprotec_toolkit.core import settings_diff as sd
@@ -122,7 +125,19 @@ def api_viewer(ws: Workspace, body: dict) -> dict:
     cfg = next((p for p in paths if p.suffix.lower() == ".cfg"), None)
     if not cfg:
         raise ValueError("choose the .cfg and .dat files of a record (and the .hdr if you have it)")
-    rec = comtrade.load(cfg)
+    out = _viewer_payload(ws, comtrade.load(cfg), sub)
+    out["name"] = cfg.stem
+    return out
+
+
+def _new_id(ws: Workspace, prefix: str) -> str:
+    n = 0
+    while f"{prefix}{n}" in ws.records or (ws.dir / f"{prefix}{n}").exists():
+        n += 1
+    return f"{prefix}{n}"
+
+
+def _viewer_payload(ws: Workspace, rec: comtrade.Record, sub: str) -> dict:
     ws.records[sub] = rec
     times = rec.times_s()
     trig = fa.trigger_index(rec)
@@ -193,6 +208,132 @@ def api_viewer(ws: Workspace, body: dict) -> dict:
         "channels": channels, "sets": sets,
         "binaries": [asdict(b) for b in fa.binary_traces(rec)],
     })
+
+
+def api_viewer_dz5(ws: Workspace, body: dict) -> dict:
+    """Open one record of an opened .dz5 archive in the viewer."""
+    with _archive(ws, str(body["id"])) as arc:
+        rec = arc.record(int(body["number"]))
+    out = _viewer_payload(ws, rec, _new_id(ws, "dzv"))
+    out["name"] = f"record {int(body['number'])}"
+    return out
+
+
+def api_viewer_history_open(ws: Workspace, body: dict) -> dict:
+    """Open a record from a history file set in the viewer."""
+    cfg = _hist_cfg(ws, body["hist"], body["cfg"])
+    out = _viewer_payload(ws, comtrade.load(cfg), _new_id(ws, "hv"))
+    out["name"] = cfg.stem
+    return out
+
+
+def _hist_cfg(ws: Workspace, sub: str, name: str) -> Path:
+    folder = (ws.dir / str(sub)).resolve()
+    cfg = (folder / Path(str(name)).name).resolve()
+    if folder != cfg.parent or not cfg.exists():
+        raise ValueError("record not found; load the history again")
+    return cfg
+
+
+def _load_other(ws: Workspace, body: dict) -> tuple[comtrade.Record, str]:
+    if body.get("hist"):
+        cfg = _hist_cfg(ws, body["hist"], body["cfg"])
+        return comtrade.load(cfg), cfg.stem
+    if body.get("dz5"):
+        with _archive(ws, str(body["dz5"]["id"])) as arc:
+            n = int(body["dz5"]["number"])
+            return arc.record(n), f"record {n}"
+    sub = _new_id(ws, "ovl")
+    paths = [ws.save(f, sub) for f in body["files"]]
+    cfg = next((p for p in paths if p.suffix.lower() == ".cfg"), None)
+    if not cfg:
+        raise ValueError("choose the .cfg and .dat files of the record to compare")
+    return comtrade.load(cfg), cfg.stem
+
+
+def api_viewer_overlay(ws: Workspace, body: dict) -> dict:
+    """A second record's analogs and binaries on the open record's time axis (see core.overlay)."""
+    a = ws.record(body["rec"])
+    b, name = _load_other(ws, body)
+    off = ov.b_offset_ms(a, b, body.get("mode", "trigger"), float(body.get("offset_ms") or 0))
+    ta = a.times_s()
+    t0a = ta[fa.trigger_index(a)]
+    step = max(1, -(-a.n_samples // VIEWER_POINTS))
+    t_dst = [(t - t0a) * 1000 for t in ta[::step]]
+    tb = b.times_s()
+    t0b = tb[fa.trigger_index(b)]
+    t_src = [(t - t0b) * 1000 + off for t in tb]
+    n = fa.samples_per_cycle(b)
+    cps = b.line_freq / b.rates[0][0]
+    tag = body.get("tag") or "B"
+    channels = []
+    for c in b.analogs:
+        if not c.scaling_is_finite:
+            continue
+        head, _, tail = c.name.rpartition(":")
+        k = c.primary / c.secondary if c.ps == "S" and c.secondary else 1.0
+        v = [x * k for x in c.values()]
+        rms = [abs(z) if z is not None else None for z in fa.phasor_series(v, n, cps)]
+        channels.append({"name": f"{tag} · {c.name}", "group": f"{tag} · {head or c.name}", "label": tail or c.name,
+                         "unit": c.unit, "y": [_sig(x) for x in ov.resample(t_src, v, t_dst)],
+                         "yr": [_sig(x) for x in ov.resample(t_src, rms, t_dst)]})
+    binaries = []
+    for bt in fa.binary_traces(b):
+        binaries.append({"channel": f"{tag} · {bt.channel}", "initial": bt.initial,
+                         "on": [(s0 + off, s1 + off) for s0, s1 in bt.on]})
+    summ = fsum.summarize(b)
+    return _clean({"name": name, "tag": tag, "offset_ms": off, "mode": body.get("mode", "trigger"),
+                   "start": str(b.start), "rate_hz": b.rates[0][0], "sentence": summ.sentence(),
+                   "channels": channels, "binaries": binaries})
+
+
+def api_viewer_calc(ws: Workspace, body: dict) -> dict:
+    """A calculated channel from a formula over the open record (see core.calc), in primary values."""
+    rec = ws.record(body["rec"])
+    chans = {}
+    for c in rec.analogs:
+        if c.scaling_is_finite:
+            k = c.primary / c.secondary if c.ps == "S" and c.secondary else 1.0
+            chans[c.name] = [x * k for x in c.values()]
+    try:
+        y, used = calc.evaluate(str(body["formula"]), calc.Context(chans, rec.rates[0][0], rec.line_freq))
+    except calc.FormulaError as e:
+        raise ValueError(str(e)) from None
+    step = max(1, -(-rec.n_samples // VIEWER_POINTS))
+    rms = fa.phasor_series(y, fa.samples_per_cycle(rec), rec.line_freq / rec.rates[0][0])
+    return _clean({"name": str(body.get("name") or body["formula"])[:80], "formula": body["formula"],
+                   "used": list(dict.fromkeys(used)),
+                   "y": [_sig(x) for x in y[::step]],
+                   "yr": [_sig(abs(z)) if z is not None else None for z in rms[::step]]})
+
+
+def api_history(ws: Workspace, body: dict) -> dict:
+    """One row per record, from a set of COMTRADE files or an opened .dz5 archive."""
+    rows, errors, note = [], [], ""
+    if body.get("id") is not None and body.get("id") != "":
+        note = ("Records read from a .dz5 hold the measured channels only. The relay's calculated channels "
+                "(such as 87T Idiff and Irest) are only in COMTRADE exports, so their health is not checked here.")
+        with _archive(ws, str(body["id"])) as arc:
+            for r in arc.record_list():
+                try:
+                    row = hist.record_row(f"record {r['number']}", arc.record(int(r["number"])))
+                    row["open"] = {"dz5": {"id": str(body["id"]), "number": int(r["number"])}}
+                    rows.append(row)
+                except Exception as e:  # noqa: BLE001 - one bad record must not stop the history
+                    errors.append(f"record {r['number']}: {type(e).__name__}: {e}")
+    else:
+        sub = _new_id(ws, "hist")
+        paths = [ws.save(f, sub) for f in body["files"]]
+        for cfg in sorted(p for p in paths if p.suffix.lower() == ".cfg"):
+            try:
+                row = hist.record_row(cfg.stem, comtrade.load(cfg))
+                row["open"] = {"hist": sub, "cfg": cfg.name}
+                rows.append(row)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{cfg.name}: {type(e).__name__}: {e}")
+        if not rows and not errors:
+            raise ValueError("choose the .cfg and .dat files of the records (all of them at once)")
+    return _clean({"rows": hist.sort_rows(rows), "errors": errors, "note": note})
 
 
 def api_viewer_spectrum(ws: Workspace, body: dict) -> dict:
@@ -445,7 +586,9 @@ def api_review_save(roots: dict[str, Path | None], body: dict) -> dict:
 
 ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer,
           "/api/viewer/spectrum": api_viewer_spectrum, "/api/viewer/teax": api_viewer_teax,
-          "/api/viewer/diff87t": api_viewer_diff87t, "/api/diff": api_diff, "/api/find": api_find,
+          "/api/viewer/diff87t": api_viewer_diff87t, "/api/viewer/dz5": api_viewer_dz5,
+          "/api/viewer/history_open": api_viewer_history_open, "/api/viewer/overlay": api_viewer_overlay,
+          "/api/viewer/calc": api_viewer_calc, "/api/history": api_history, "/api/diff": api_diff, "/api/find": api_find,
           "/api/edit": api_edit, "/api/scl": api_scl, "/api/dz5/open": api_dz5_open,
           "/api/dz5/record": api_dz5_record, "/api/dz5/station": api_dz5_station}
 
