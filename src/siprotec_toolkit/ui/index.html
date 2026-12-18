@@ -98,6 +98,7 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
   <nav id="nav">
     <button data-tab="records" class="on">Fault records</button>
     <button data-tab="viewer">Fault viewer</button>
+    <button data-tab="archive">Project archive</button>
     <button data-tab="settings">Settings</button>
     <button data-tab="edit">Edit a copy</button>
     <button data-tab="station">IEC 61850 station</button>
@@ -129,6 +130,24 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
     <button class="btn" id="vGo">Open</button><span class="busy" id="vBusy">Reading…</span>
   </div></div>
   <div id="vOut"></div>
+</section>
+
+<!-- Project archive -->
+<section id="archive">
+  <h2>DIGSI project archive</h2>
+  <p class="lead">Open a .dz5 to see its devices, DIGSI history, fault records and IEC 61850 station without DIGSI. The archive is only read, never changed. Device settings are not readable from a .dz5: use a TEA-X export on the Settings tab.</p>
+  <div class="card">
+    <div class="row">
+      <label class="f">Path on this computer<input type="text" id="dzPath" placeholder="C:\Users\...\project.dz5"></label>
+      <button class="btn" id="dzOpenPath">Open</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="f">or choose the file (slower for large archives)<input type="file" id="dzFile" accept=".dz5"></label>
+      <button class="btn ghost" id="dzOpenFile">Open file</button><span class="busy" id="dzBusy">Reading…</span>
+    </div>
+  </div>
+  <div id="dzOut"></div>
+  <div id="dzDetail"></div>
 </section>
 
 <!-- Settings -->
@@ -221,6 +240,10 @@ const sevTag = s => `<span class="tag ${esc(s)}">${esc(s)}</span>`;
 $("#recGo").onclick = async () => {
   const files=[...$("#recFiles").files]; if(!files.length) return showError("Choose the record's .cfg and .dat files.");
   const j = await api("/api/record",{files:await Promise.all(files.map(readFile))},$("#recBusy"));
+  renderRecord(j, $("#recOut"));
+};
+
+function renderRecord(j, host){
   const h=j.header||{};
   let html=`<div class="card"><h3>Record</h3><div class="kv">
     <div><b>Fault number</b>${esc(h["Fault number"]||"–")}</div>
@@ -235,25 +258,26 @@ $("#recGo").onclick = async () => {
     :`<span class="tag ok">no problems found</span>`)+`</div>`;
   // waveforms
   html+=`<div class="card"><h3>Waveforms</h3><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><p class="lead" style="margin:0">Time relative to trigger. Hover to read values.</p>
-    <div><button class="btn ghost" data-win="-100,200">−100 to +200 ms</button> <button class="btn ghost" data-win="all">Whole record</button></div></div><div class="charts" id="waves"></div></div>`;
+    <div><button class="btn ghost" data-win="-100,200">−100 to +200 ms</button> <button class="btn ghost" data-win="all">Whole record</button></div></div><div class="charts waves"></div></div>`;
   // phasors
   if (j.phasors.length) html+=`<div class="card"><h3>Phase currents, fundamental RMS (primary)</h3><table><tr><th>Channel</th><th style="text-align:right">Pre-trigger</th><th style="text-align:right">Max in record</th><th style="text-align:right">At</th></tr>`+
     j.phasors.map(p=>`<tr><td>${esc(p.channel)}</td><td class="num">${fmt(p.pre_fault)} ${esc(p.unit)}</td><td class="num">${fmt(p.peak)} ${esc(p.unit)}</td><td class="num">${fmt(p.peak_t_ms)} ms</td></tr>`).join("")+`</table></div>`;
   // events
   html+=`<div class="card"><h3>Sequence of events</h3><table><tr><th style="text-align:right">Time</th><th>State</th><th>Signal</th></tr>`+
     j.events.map(e=>`<tr><td class="num">${e.t_ms<0?"before":fmt(e.t_ms)+" ms"}</td><td>${e.state?'<span class="tag on">ON</span>':'<span class="tag info">off</span>'}</td><td>${esc(e.channel)}</td></tr>`).join("")+`</table></div>`;
-  $("#recOut").innerHTML=html;
-  const setWin=win=>{ $("#waves").innerHTML=""; drawWaves(j.wave, win==="all"?null:win.split(",").map(Number));
-    document.querySelectorAll("[data-win]").forEach(b=>b.classList.toggle("ghost", b.dataset.win!==win)); };
-  document.querySelectorAll("[data-win]").forEach(b=>b.onclick=()=>setWin(b.dataset.win));
+  host.innerHTML=html;
+  const wv=host.querySelector(".waves");
+  const setWin=win=>{ wv.innerHTML=""; drawWaves(j.wave, win==="all"?null:win.split(",").map(Number), wv);
+    host.querySelectorAll("[data-win]").forEach(b=>b.classList.toggle("ghost", b.dataset.win!==win)); };
+  host.querySelectorAll("[data-win]").forEach(b=>b.onclick=()=>setWin(b.dataset.win));
   setWin("-100,200");
-};
+}
 
-function drawWaves(w0, win){
+function drawWaves(w0, win, host){
   let w=w0;
   if (win){ const idx=w0.t_ms.map((v,i)=>v>=win[0]&&v<=win[1]?i:-1).filter(i=>i>=0);
     if (idx.length>2) w={t_ms:idx.map(i=>w0.t_ms[i]), series:w0.series.map(s=>({...s,y:idx.map(i=>s.y[i])}))}; }
-  const host=$("#waves"); const groups={};
+  const groups={};
   w.series.forEach(s=>{ const g=s.name.split(":")[0]; (groups[g]=groups[g]||[]).push(s); });
   const colors=["var(--s1)","var(--s2)","var(--s3)"];
   Object.entries(groups).forEach(([g,ss])=>{
@@ -333,7 +357,10 @@ $("#editFind").onclick = async () => {
 // ---------- Station ----------
 $("#sclGo").onclick = async () => {
   const f=$("#sclFile").files[0]; if(!f) return showError("Choose an SCL file.");
-  const j=await api("/api/scl",{file:await readFile(f)},$("#sclBusy"));
+  renderStation(await api("/api/scl",{file:await readFile(f)},$("#sclBusy")), $("#sclOut"));
+};
+
+function renderStation(j, host){
   const errs=j.issues.filter(i=>i.severity!=="info").length;
   let html=`<div class="card"><h3>${esc(j.header.id)} · version ${esc(j.header.version)} rev ${esc(j.header.revision)}</h3><div class="kv">`+
     j.ieds.map(i=>`<div><b>${esc(i.type)} · ${esc(i.config_version)}</b>${esc(i.name)}</div>`).join("")+
@@ -344,8 +371,36 @@ $("#sclGo").onclick = async () => {
     j.subscriptions.map(s=>`<tr><td>${esc(s.subscriber)}</td><td class="mono">${esc(s.control_block)}</td><td class="num">${s.inputs}</td></tr>`).join("")+`</table></div>`;
   html+=`<div class="card"><h3>Issues</h3>`+(j.issues.length?`<table><tr><th>Severity</th><th>Rule</th><th>Where</th><th>Detail</th></tr>`+
     j.issues.map(i=>`<tr><td>${sevTag(i.severity)}</td><td>${esc(i.rule.replaceAll("_"," "))}</td><td>${esc(i.where)}</td><td>${esc(i.detail)}</td></tr>`).join("")+`</table>`:`<span class="tag ok">none</span>`)+`</div>`;
-  $("#sclOut").innerHTML=html;
-};
+  host.innerHTML=html;
+}
+
+// ---------- Project archive ----------
+let dz=null;
+async function openArchive(body){
+  dz=await api("/api/dz5/open",body,$("#dzBusy")); $("#dzDetail").innerHTML="";
+  let html=`<div class="card"><h3>${esc(dz.project)}</h3><div class="kv">
+    <div><b>DIGSI version</b>${esc(dz.digsi_version||"–")}</div>
+    <div><b>File</b>${esc(dz.name)}</div>
+    <div><b>Fault records</b>${dz.records.length}</div>
+    <div><b>IEC 61850 station</b>${dz.scd.length?esc(dz.scd.join(", ")):"none"}</div></div></div>`;
+  if (dz.scd.length) html+=`<div class="card"><h3>IEC 61850 station</h3>`+dz.scd.map(n=>`<button class="btn ghost" data-scd="${esc(n)}">Check ${esc(n.split("/").pop())}</button> `).join("")+`</div>`;
+  html+=`<div class="card"><h3>Fault records</h3>`+(dz.records.length?`<div style="max-height:420px;overflow:auto"><table><tr><th style="text-align:right">No.</th><th>Trigger time</th><th>Trigger</th><th>Device</th><th></th></tr>`+
+    [...dz.records].reverse().map(r=>`<tr><td class="num">${r.number}</td><td class="mono">${esc(r.trigger_time)}</td><td>${esc(r.trigger)}${r.error?` <span class="tag error">${esc(r.error)}</span>`:""}</td><td>${esc(r.station||"")} ${esc(r.device||"")}</td><td><a href="#" data-rec="${r.number}">Analyze</a></td></tr>`).join("")+`</table></div>`
+    :`<span class="empty">No fault records in this archive. Records appear here after they are read from the device in DIGSI and the project is archived.</span>`)+`</div>`;
+  html+=`<div class="card"><h3>DIGSI history</h3>`+(dz.devices.length?dz.devices.map(d=>`<details><summary>${esc(d.name)} · ${d.log.length} entries${d.log.length?` · last: ${esc(d.log[d.log.length-1].slice(0,19))}`:""}</summary><div class="mono" style="white-space:pre-wrap;margin:8px 0 12px">${esc(d.log.join("\n"))}</div></details>`).join("")
+    :`<span class="empty">No DIGSI logs in this archive.</span>`)+`</div>`;
+  $("#dzOut").innerHTML=html;
+}
+$("#dzOpenPath").onclick=()=>{ const p=$("#dzPath").value.trim(); if(!p) return showError("Enter the path of a .dz5 file."); openArchive({path:p}); };
+$("#dzPath").addEventListener("keydown",e=>{ if(e.key==="Enter") $("#dzOpenPath").click(); });
+$("#dzOpenFile").onclick=async()=>{ const f=$("#dzFile").files[0]; if(!f) return showError("Choose a .dz5 file."); openArchive({file:await readFile(f)}); };
+$("#dzOut").addEventListener("click", async e=>{
+  const n=e.target.dataset.rec, scd=e.target.dataset.scd; if(!n&&!scd) return; e.preventDefault();
+  const host=$("#dzDetail");
+  if (n){ const j=await api("/api/dz5/record",{id:dz.id,number:+n},$("#dzBusy")); host.innerHTML=`<h2 style="margin-top:8px">Record ${esc(n)}</h2><div></div>`; renderRecord(j, host.lastElementChild); }
+  else { const j=await api("/api/dz5/station",{id:dz.id,scd},$("#dzBusy")); host.innerHTML=`<h2 style="margin-top:8px">${esc(scd)}</h2><div></div>`; renderStation(j, host.lastElementChild); }
+  host.scrollIntoView({behavior:"smooth"});
+});
 
 // ---------- Guides ----------
 async function loadGuides(){

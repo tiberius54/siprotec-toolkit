@@ -253,6 +253,24 @@ class Archive:
             has_object_store="System/PEData.plf" in self._names,
         )
 
+    def record_list(self) -> list[dict]:
+        """Every record with its trigger time and trigger name, from the .mti indexes only."""
+        out = []
+        for ref in self.inventory().records:
+            try:
+                idx = parse_mti(self.read(ref.stem + ".mti").decode("utf-8", "replace"))
+                out.append({"number": ref.number, "trigger_time": str(idx.trigger or ""),
+                            "trigger": idx.trigger_name, "station": idx.station, "device": idx.serial})
+            except Exception as e:  # noqa: BLE001 - list a broken index instead of hiding it
+                out.append({"number": ref.number, "trigger_time": "", "trigger": "", "error": str(e)})
+        return out
+
+    def logs(self) -> dict[str, list[str]]:
+        """DIGSI workflow log lines per device (oldest first)."""
+        return {PurePosixPath(n).name.removesuffix(".0.log"):
+                [ln for ln in self.read(n).decode("utf-8", "replace").splitlines() if ln.strip()]
+                for n in self.names() if n.startswith("Logs/") and n.endswith(".log")}
+
     def record(self, number: int) -> Record:
         ref = next((r for r in self.inventory().records if r.number == number), None)
         if ref is None:

@@ -1,0 +1,20 @@
+{
+  "_note": "Labels are regular expressions matched against DIGSI's UI Automation names (case-insensitive). Check them once with `siprotec-digsi inspect` and correct them here; the code does not change.",
+  "main_window": "DIGSI 5|Siemens.*DIGSI",
+  "project_tree": "Project tree|Project navigation",
+  "export": {
+    "menu": ["^Export"],
+    "dialog": "Export",
+    "format_combo": "Format|Export format|File type",
+    "format_value": "TEA-?X|\\.teax",
+    "path_edit": "File name|Path|Target|Export to",
+    "go_button": "^(Export|OK)$",
+    "timeout_s": 300
+  },
+  "import": {
+    "menu": ["^Import"],
+    "dialog": "Import",
+    "path_edit": "File name|Path|Source|Import from",
+    "confirm_button": "^(Import|OK)$"
+  }
+}

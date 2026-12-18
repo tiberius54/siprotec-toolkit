@@ -42,7 +42,9 @@ siprotec-ui            # opens http://127.0.0.1:8765 (this computer only)
 ```
 
 Tabs: fault records (health, waveforms, phasors, events), fault viewer (zoom,
-two cursors, binary timeline, phasor diagram, sequence components), settings (compare,
+two cursors, binary timeline, phasor diagram, sequence components), project archive
+(open a DIGSI .dz5 by path: devices, DIGSI history, fault records, IEC 61850
+station, all read without DIGSI), settings (compare,
 find), edit a copy (writes a new TEA-X, verified by diff), IEC 61850 station
 check, and recorded training guides. Run it from the repo folder so the
 Guides tab finds `sessions/`.
@@ -57,6 +59,22 @@ siprotec scl "IEC station 1.scd"                  # GOOSE/SV, subscriptions, che
 siprotec dz5 project.dz5                          # what a DIGSI archive holds
 siprotec dz5 project.dz5 --record 123             # analyse a record straight from the archive
 ```
+
+### DIGSI export and import without AI screen control (Windows)
+
+```
+pip install -e .[digsi]
+siprotec-digsi export --device "PR01" --out C:\exports\PR01.teax
+siprotec-digsi import --device "PR01" --file C:\exports\PR01_edited.teax --project-copy "NexusDev_guides"
+siprotec-digsi inspect --out digsi_controls.txt
+```
+
+Fixed clicks through Windows UI Automation, found by control names (not
+screen positions), with the labels in `digsi/recipe.json`. Export waits until
+a new TEA-X loads. Import refuses unless DIGSI's title shows the named project
+copy, fills in the dialog and stops: you click Import. If DIGSI's labels
+differ, run `inspect` with the dialog open and correct a copy of the recipe
+(`--recipe`).
 
 ### Record a DIGSI session for a training guide
 

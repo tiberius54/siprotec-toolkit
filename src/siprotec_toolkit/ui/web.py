@@ -29,7 +29,7 @@ from siprotec_toolkit.core import fault_analysis as fa
 from siprotec_toolkit.core import record_health as rh
 from siprotec_toolkit.core import scl_checks as sc
 from siprotec_toolkit.core import settings_diff as sd
-from siprotec_toolkit.formats import comtrade, scl, teax
+from siprotec_toolkit.formats import comtrade, dz5, scl, teax
 from siprotec_toolkit.formats.teax_write import edit_file
 
 MAX_BODY = 200 * 1024 * 1024
@@ -60,6 +60,7 @@ class Workspace:
 
     def __init__(self) -> None:
         self.dir = Path(tempfile.mkdtemp(prefix="siprotec-ui-"))
+        self.archives: dict[str, Path] = {}  # opened .dz5 files, read in place, never written
 
     def save(self, f: dict, sub: str = "") -> Path:
         name = Path(f["name"]).name  # strip any path the browser sent
@@ -81,7 +82,10 @@ def api_record(ws: Workspace, body: dict) -> dict:
     cfg = next((p for p in paths if p.suffix.lower() == ".cfg"), None)
     if not cfg:
         raise ValueError("choose the .cfg and .dat files of a record (and the .hdr if you have it)")
-    rec = comtrade.load(cfg)
+    return _record_view(comtrade.load(cfg))
+
+
+def _record_view(rec: comtrade.Record) -> dict:
     times = rec.times_s()
     trig = fa.trigger_index(rec)
     t0 = times[trig] if times else 0.0
@@ -197,7 +201,10 @@ def api_edit(ws: Workspace, body: dict) -> dict:
 
 
 def api_scl(ws: Workspace, body: dict) -> dict:
-    p = ws.save(body["file"], "scl")
+    return _scl_view(ws.save(body["file"], "scl"))
+
+
+def _scl_view(p: Path) -> dict:
     doc = scl.load(p)
     return {
         "header": {"id": doc.header_id, "version": doc.header_version, "revision": doc.header_revision, "tool": doc.tool},
@@ -209,6 +216,49 @@ def api_scl(ws: Workspace, body: dict) -> dict:
                           for (s, cb), n in sc.subscriptions(doc).items()],
         "issues": [asdict(i) for i in sc.check(doc)],
     }
+
+
+# ---------- DIGSI project archives (.dz5), read only ----------
+
+def _archive(ws: Workspace, aid: str) -> dz5.Archive:
+    if aid not in ws.archives:
+        raise ValueError("open the archive again")
+    return dz5.Archive(ws.archives[aid])
+
+
+def api_dz5_open(ws: Workspace, body: dict) -> dict:
+    """Open a .dz5 by its path on this computer, or as an uploaded file."""
+    if body.get("path"):
+        p = Path(str(body["path"]).strip().strip('"')).expanduser()
+        if p.suffix.lower() != ".dz5" or not p.is_file():
+            raise ValueError(f"not a .dz5 file: {p}")
+    else:
+        p = ws.save(body["file"], f"dz5_{len(ws.archives)}")
+    aid = str(len(ws.archives))
+    ws.archives[aid] = p
+    with dz5.Archive(p) as arc:
+        inv = arc.inventory()
+        logs = arc.logs()
+        records = arc.record_list()
+    return {"id": aid, "name": p.name, "project": inv.project, "digsi_version": inv.digsi_version,
+            "devices": [{"name": d, "log": logs.get(d, [])} for d in inv.device_logs],
+            "scd": inv.scd, "records": records, "has_object_store": inv.has_object_store}
+
+
+def api_dz5_record(ws: Workspace, body: dict) -> dict:
+    with _archive(ws, str(body["id"])) as arc:
+        return _record_view(arc.record(int(body["number"])))
+
+
+def api_dz5_station(ws: Workspace, body: dict) -> dict:
+    with _archive(ws, str(body["id"])) as arc:
+        name = str(body["scd"])
+        if name not in arc.inventory().scd:
+            raise ValueError(f"{name} is not a station file in this archive")
+        out = ws.dir / f"dz5_scd_{body['id']}" / Path(name).name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(arc.read(name))
+    return _scl_view(out)
 
 
 def api_sessions(root: Path, guides_root: Path | None = None) -> dict:
@@ -292,7 +342,8 @@ def api_review_save(roots: dict[str, Path | None], body: dict) -> dict:
 
 
 ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer, "/api/diff": api_diff, "/api/find": api_find,
-          "/api/edit": api_edit, "/api/scl": api_scl}
+          "/api/edit": api_edit, "/api/scl": api_scl, "/api/dz5/open": api_dz5_open,
+          "/api/dz5/record": api_dz5_record, "/api/dz5/station": api_dz5_station}
 
 
 def make_handler(ws: Workspace, sessions_root: Path, guides_root: Path | None = None):
