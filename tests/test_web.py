@@ -124,3 +124,36 @@ def test_apply_review_fixes_refs_and_feeds_next_derive(ws, tmp_path):
     dev = FIX / "teax" / "device.teax"
     again = derive.derive(teax.load(dev), teax_model.load(dev), ref_overrides=review.load_overrides(rules_file))
     assert again["steps"][1]["manual_refs"] == [{"doc": "DIGSI 5 Manual", "page": 88}]
+
+
+def test_dz5_archive(ws, tmp_path):
+    import zipfile
+
+    from test_dz5 import _files
+
+    mti, smv, msg = _files()
+    arc = tmp_path / "Test project.dz5"
+    rec = "UserFiles\\7344242-1\\guid\\7_2026_FRA00007"
+    with zipfile.ZipFile(arc, "w") as z:
+        z.writestr("Test project.dp5v110", "<Data/>")
+        z.writestr("Logs\\Bay 1.0.log", "2026-01-02 03:04:05,000 UTC ProjectWorkflowLogger  Device Bay 1 is created.\n")
+        z.writestr("IEC station 1\\IEC station 1.scd", (FIX / "scl" / "station.scd").read_bytes())
+        z.writestr(rec + ".mti", mti)
+        z.writestr(rec + ".smv", smv)
+        z.writestr(rec + ".msg", msg)
+    before = arc.read_bytes()
+    j = web.api_dz5_open(ws, {"path": str(arc)})
+    assert j["digsi_version"] == "11.0" and j["devices"][0]["name"] == "Bay 1" and len(j["devices"][0]["log"]) == 1
+    assert j["records"] == [{"number": 7, "trigger_time": "2026-01-02 03:04:05.150000", "trigger": "Prot/50 1",
+                             "station": "Station X", "device": "SN0001"}]
+    r = web.api_dz5_record(ws, {"id": j["id"], "number": 7})
+    json.dumps(r)
+    assert r["header"]["Trigger name"] == "Prot/50 1" and r["samples"] == 400
+    assert [e["channel"] for e in r["events"] if e["t_ms"] >= 0][:1] == ["Prot:50 1:Pickup:general"]
+    s = web.api_dz5_station(ws, {"id": j["id"], "scd": j["scd"][0]})
+    assert s["ieds"]
+    with pytest.raises(ValueError):
+        web.api_dz5_station(ws, {"id": j["id"], "scd": "../../etc/passwd"})
+    with pytest.raises(ValueError):
+        web.api_dz5_open(ws, {"path": str(tmp_path / "missing.dz5")})
+    assert arc.read_bytes() == before  # read only
