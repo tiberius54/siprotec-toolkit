@@ -126,11 +126,16 @@ def test_port_steps_follow_digsi_editor_pages():
     assert "PTP slave" in net["notes"] and "greyed out" in net["notes"]
     comm = {c["param"]: c["to"] for c in
             steps["Set the Ethernet interface F:ETH-BD-2FO: Communication (9-2 Client)"]["verified_changes"]}
-    assert comm["Settings > 9-2 Client: Number of SMV channels (read-only, DIGSI sets it from the subscription)"] == "8"
+    assert comm["Settings > 9-2 Client: Number of SMV channels (read-only: 0 until the System Configurator round trip, then the subscribed channels)"] == "8"
     assert not any("Sampling rate" in k for k in comm)  # not shown in DIGSI
     red = steps["Set the Ethernet interface F:ETH-BD-2FO: Redundancy (PRP)"]
     assert red["verified_changes"][0]["to"] == "PRP"
     assert "Set the Ethernet interface F:ETH-BD-2FO: Service (DIGSI)" in steps
+    # process-bus notes (SIPROTEC 5 Process Bus manual): PTP switches, PRP LAN symmetry, function points
+    assert "peer-to-peer transparent clock" in net["notes"]
+    assert "topologically equal" in red["notes"]
+    first = log["steps"][0]
+    assert "100 function points" in first["notes"] and "200 function points" not in first["notes"]
 
 
 def test_bay_user_block_and_cleanup_steps():

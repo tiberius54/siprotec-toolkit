@@ -93,7 +93,7 @@ _PORT_SECTION = {
 # TEA-X attribute -> DIGSI label on the Settings page of that protocol. Attributes DIGSI does not show
 # (9-2 Client smpRatePcb, synId) are left out.
 _PORT_OPTIONS: dict[str, list[tuple[str, str]]] = {
-    "9-2 Client": [("noOfSwChannel", "Number of SMV channels (read-only, DIGSI sets it from the subscription)"), ("ppsMode", "Synchronization mode"),
+    "9-2 Client": [("noOfSwChannel", "Number of SMV channels (read-only: 0 until the System Configurator round trip, then the subscribed channels)"), ("ppsMode", "Synchronization mode"),
                    ("acceptLoc", "Accepted SmpSynch")],
     "IEEE 1588": [("master", "OC grandmaster-capable"), ("slave", "Slave only"), ("clockType", "Clock type"),
                   ("ptpProfile", "Profile"), ("clkPrio1", "Clock priority 1"), ("clkPrio2", "Clock priority 2"),
@@ -240,7 +240,12 @@ def _port_steps(dev: Device, ap, base_ap, settings: TeaX | None, baseline: TeaX 
           "to": red[0] if red else "none"}],
         why=_SECTION_WHY["Redundancy"],
         notes=(("With PRP both fibre ports of the module carry the same frames, one into LAN A and one into LAN B. "
+                + ("For PTP both LANs must be topologically equal (same number of transparent clocks). "
+                   if "IEEE 1588" in ap.protocols else "")
                 if "PRP" in red else "") +
+               ("HSR sends every frame both ways round the ring, so ring links carry sampled values twice; near "
+                "60 % load reduce the MTU to 750 bytes and keep IP traffic (e.g. SNMP) out of the SV VLAN. "
+                if "HSR" in red else "") +
                ("Confirm the prompt 'Change protocol selection (4106:000007)' with Yes; the Line Mode settings are "
                 "discarded." if red and red[0] != "Line Mode"
                 else "Line Mode is the default; nothing to change.")),
@@ -258,6 +263,18 @@ def _port_steps(dev: Device, ap, base_ap, settings: TeaX | None, baseline: TeaX 
     return steps
 
 
+def _fp_note(dev: Device) -> str:
+    """Function points the process-bus functions take (SIPROTEC 5 Process Bus manual)."""
+    protos = {p for a in dev.access_points for p in a.protocols}
+    parts = []
+    if "9-2 Client" in protos:
+        parts.append("the process-bus client (current and voltage subscription) takes 100 function points")
+    if "9-2 Merg.unit" in protos:
+        parts.append("the merging-unit function (current and voltage publishing) takes 200 function points per "
+                     "merging unit")
+    return (" Check the product code carries enough function points: " + "; ".join(parts) + ".") if parts else ""
+
+
 def _network_notes(ap) -> str:
     notes = []
     if ap.network.get("vLan.vlanTag") == "false":
@@ -270,6 +287,9 @@ def _network_notes(ap) -> str:
     elif o.get("master") == "true":
         notes.append("This port can act as PTP grandmaster for the process bus. Only one grandmaster should win the "
                      "best-master election; the clock priorities decide it.")
+    if "IEEE 1588" in ap.protocols and any(p.startswith("9-2") for p in ap.protocols):
+        notes.append("On the process bus every switch or RedBox between grandmaster and this port must be a "
+                     "peer-to-peer transparent clock to IEC 61850-9-3 or IEEE C37.238-2017.")
     if "IEEE 1588" in ap.protocols:
         notes.append("Protocols > Network lists DCP (on by default), SNTP, IEEE 1588 and SNMP: tick only IEEE 1588 "
                      "(the tick may show only after you click another row). Settings > IEEE 1588 appears after it is "
@@ -503,6 +523,9 @@ def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None,
                          "fills them itself; close and reopen the editor to see them, then check them against the list.")
         if fn_type.get(tuple(page.split(" > ")[:2])) == "FNType_PBMergingUnit":
             notes.append("Set the sampling rate before the SCD is created in the IEC 61850 steps. "
+                         "4,800 Hz with 1 ASDU per frame is Siemens' recommendation (more fault tolerant); "
+                         "IEC 61869-9 prefers 2 ASDU. Keep sampled-value traffic under 60 % of each process-bus "
+                         "link. "
                          "This is one table row per stream; the same row is also editable in Merging-unit routing. "
                          "The VlanID column there is the stream's VLAN; the SCD's VLAN-ID for the SMV is set in the "
                          "System Configurator's Network tab.")
@@ -970,7 +993,7 @@ def derive(
         why="The product code fixes the hardware and the function points available; the application template decides which function groups DIGSI creates for you.",
         notes=("DIGSI proposes the newest configuration version; if it is newer than the device firmware's driver, "
                "OK stays blocked with 'No configuration available. Install a device driver (DDD)'. Pick the "
-               "configuration listed here."),
+               "configuration listed here." + _fp_note(dev)),
         topic="add new device product code", manual="digsi",
     ))
 
