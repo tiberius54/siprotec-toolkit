@@ -301,7 +301,8 @@ def _iec_visibility_steps(dev: Device, base: Device | None) -> list[_Step]:
     had = {"SIPROTEC extensions": before.get("hideSiprotecExtensionsV2", ""),
            "settings": before.get("hideSettingsV2", "")}
     show = lambda v, k: _VISIBILITY.get(v, v).format(x=k)
-    ch = [{"param": f"Visibility of {k} in IEC 61850 structure", "from": show(had[k], k),
+    ch = [{"param": f"Visibility of {k} in IEC 61850 structure",
+           "from": show(had[k], k) if had[k] else f"default (Hide all {k}, with or without '(customized)')",
            "to": show(v, k)} for k, v in want.items() if v and v != had[k]]
     if not ch:
         return []
@@ -616,12 +617,18 @@ def _bay_steps(dev: Device, base: Device | None) -> list[_Step]:
         ch += [{"param": "Function group in bay", "from": None, "to": g} for g in b.groups]
         out.append(_Step(
             STAGES[2], f"Create the bay {b.name} and move its function groups into it",
-            f"Project tree > Single-line configuration: drag a Bay from Libraries > Global DIGSI 5 Library, rename it, "
-            f"then drag {', '.join(b.groups)} into it",
+            (f"Drag Libraries > Global DIGSI 5 Library > Types > the {dev.device_type} device folder > Bay > Bay onto "
+             f"the device, rename it (F2); then in the project tree drag {', '.join(b.groups)} onto the bay (this "
+             "makes a copy) and delete the device-level originals (right-click > Delete > Yes)"),
             ch,
             why="The bay holds the breaker and protection of one feeder; its switching-authority settings and the "
                 "IEC 61850 logical-device names (Bay<n>_...) come from it.",
-            notes=("Create the bay before the IEC 61850 steps: the logical devices of the groups inside it get the "
+            notes=("Groups cannot be moved into a bay: dragging in the single-line block does nothing and Cut is "
+                   "greyed out, so copy them in the tree and delete the originals. The copies lose their "
+                   "measuring-point connections (<None>); the function-group connections are made again in the "
+                   "measuring-point steps. Do this before renaming or changing the groups, so the later steps "
+                   "work on the copies. "
+                   "Create the bay before the IEC 61850 steps: the logical devices of the groups inside it get the "
                    "bay's instance number as prefix (Bay<n>_CB1), and GOOSE and SV references use those names. "
                    + (f"The finished project's bay is instance {b.original_name.split()[-1]} ({b.original_name}); a "
                       "new project's first bay is Bay 1, so its references read Bay1_ instead. That is fine as long "
@@ -855,8 +862,7 @@ def derive(
     # 3. functions (matched by library type and instance order, so renames are recognised)
     fn_steps = _function_steps(dev, baseline_dev)
     n_del = sum(1 for x in fn_steps if x.action.startswith("Delete"))
-    steps += fn_steps[:n_del] + _cleanup_steps(dev, baseline_dev) + fn_steps[n_del:]
-    steps += _bay_steps(dev, baseline_dev)
+    steps += fn_steps[:n_del] + _cleanup_steps(dev, baseline_dev) + _bay_steps(dev, baseline_dev) + fn_steps[n_del:]
     steps += _user_block_steps(dev, baseline_dev)
 
     # 4. measuring points
