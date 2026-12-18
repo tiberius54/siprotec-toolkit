@@ -42,3 +42,18 @@ def test_teax_cleared(tmp_path):
     f = sv.teax_cleared(a, b)
     assert [(x.severity, x.rule) for x in f] == [("error", "supervision_cleared")]
     assert sv.teax_cleared(a, a) == []
+
+
+def test_scd_diff_with_rename_map_and_self_subscription(tmp_path):
+    from siprotec_toolkit.core import scl_checks
+
+    after = tmp_path / "after.scd"
+    after.write_text(SCD.read_text().replace('name="PUB"', 'name="PUB2"').replace('iedName="PUB"', 'iedName="PUB2"'))
+    plain = {f.rule for f in sv.scd_diff(SCD, after)}
+    assert {"control_block_removed", "subscription_removed"} <= plain
+    mapped = [f for f in sv.scd_diff(SCD, after, {"PUB": "PUB2"}) if f.rule != "unsupervised_subscription"]
+    assert mapped == []
+    # a stale binding: the subscriber renamed to the publisher's old name points at itself
+    selfsub = tmp_path / "self.scd"
+    selfsub.write_text(SCD.read_text().replace('name="PUB"', 'name="PUB2"').replace('name="SUB"', 'name="PUB"'))
+    assert "self_subscription" in {i.rule for i in scl_checks.check(scl.load(selfsub))}

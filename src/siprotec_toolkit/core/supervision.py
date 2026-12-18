@@ -137,12 +137,24 @@ def unsupervised(scd: scl_fmt.Scl, refs: list[SupRef]) -> list[Finding]:
     return out
 
 
-def scd_diff(before: str | Path, after: str | Path) -> list[Finding]:
-    """What changed between two SCD exports of the same station, worst first."""
+def scd_diff(before: str | Path, after: str | Path, renames: dict[str, str] | None = None) -> list[Finding]:
+    """What changed between two SCD exports of the same station, worst first.
+
+    renames maps old IED names to new ones (old=new), so a renamed IED is compared with itself instead of
+    showing as control blocks and subscriptions removed and added. Names swapped in one go (A->B, B->C) work,
+    because the map is applied to the before side only."""
     a, b = scl_fmt.load(before), scl_fmt.load(after)
+    renames = renames or {}
+    rn = lambda ied: renames.get(ied, ied)  # noqa: E731
+    by_len = sorted(a.ieds, key=len, reverse=True)
+
+    def rn_ref(ref: str) -> str:
+        ied = next((i for i in by_len if ref.startswith(i)), None)
+        return rn(ied) + ref[len(ied):] if ied else ref
+
     out: list[Finding] = []
 
-    cba = {c.ref: c for c in a.control_blocks}
+    cba = {f"{rn(c.ied)}{c.ld}/LLN0.{c.name}": c for c in a.control_blocks}
     cbb = {c.ref: c for c in b.control_blocks}
     for ref in sorted(cba.keys() - cbb.keys()):
         out.append(Finding("error", "control_block_removed", ref, f"{cba[ref].kind} dataset {cba[ref].dataset}"))
@@ -150,15 +162,18 @@ def scd_diff(before: str | Path, after: str | Path) -> list[Finding]:
         out.append(Finding("info", "control_block_added", ref, f"{cbb[ref].kind} dataset {cbb[ref].dataset}"))
     for ref in sorted(cba.keys() & cbb.keys()):
         x, y = cba[ref], cbb[ref]
-        if [f.ref for f in x.fcdas] != [f.ref for f in y.fcdas]:
+        if [rn_ref(f.ref) for f in x.fcdas] != [f.ref for f in y.fcdas]:
             out.append(Finding("warning", "dataset_changed", ref, f"{len(x.fcdas)} -> {len(y.fcdas)} item(s)"))
         for k in ("MAC-Address", "APPID", "VLAN-ID"):
             if x.address.get(k) != y.address.get(k):
                 out.append(Finding("warning", "address_changed", ref, f"{k} {x.address.get(k)} -> {y.address.get(k)}"))
         if x.conf_rev != y.conf_rev:
             out.append(Finding("info", "conf_rev_changed", ref, f"{x.conf_rev} -> {y.conf_rev}"))
+        if x.app_id != y.app_id:
+            out.append(Finding("info", "id_changed", ref, f"{x.app_id} -> {y.app_id}"))
 
-    sa, sb = scl_checks.subscriptions(a), scl_checks.subscriptions(b)
+    sa = {(rn(k[0]), rn_ref(k[1])): n for k, n in scl_checks.subscriptions(a).items()}
+    sb = scl_checks.subscriptions(b)
     for key in sorted(sa.keys() | sb.keys()):
         n0, n1 = sa.get(key, 0), sb.get(key, 0)
         if n0 and not n1:
@@ -168,7 +183,8 @@ def scd_diff(before: str | Path, after: str | Path) -> list[Finding]:
         elif n0 != n1:
             out.append(Finding("warning", "subscription_changed", key[0], f"{key[1]}: {n0} -> {n1} input(s)"))
 
-    ra = {(r.ied, r.instance): r for r in scd_supervision(before)}
+    ra = {(rn(r.ied), r.instance): SupRef(rn(r.ied), r.instance, r.kind, rn_ref(r.ref) if r.ref else "")
+          for r in scd_supervision(before)}
     rb = scd_supervision(after)
     for r in rb:
         old = ra.get((r.ied, r.instance))

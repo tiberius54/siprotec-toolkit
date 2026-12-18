@@ -26,6 +26,10 @@ def check(doc: Scl) -> list[Issue]:
         if not x.bound:
             out.append(Issue(INFO, "unbound_extref", where, f"input {x.int_addr} has no source"))
             continue
+        if x.src_ied == x.subscriber:
+            out.append(Issue(ERROR, "self_subscription", where,
+                             f"input is bound to its own IED {x.src_ied} (stale binding after a rename?)"))
+            continue
         if x.src_ied not in doc.ieds:
             out.append(Issue(ERROR, "unknown_source_ied", where, f"source IED {x.src_ied} is not in the station"))
             continue

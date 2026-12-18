@@ -6,7 +6,8 @@
   scl <file.scd>              IEDs, GOOSE/SV control blocks, subscriptions, station checks
   derive <file.teax> <out-dir> [--baseline blank.teax] [--scd station.scd] [--manuals manuals.db]
                               configuration steps and a guide from a finished project
-  station-diff <before.scd> <after.scd>      control blocks, subscriptions and supervision that changed
+  station-diff <before.scd> <after.scd> [OLD=NEW ...]  control blocks, subscriptions and supervision that changed;
+                                             OLD=NEW maps renamed IEDs
   supervision <before.teax> <after.teax>     GOOSE/SV supervision references an import cleared
   diff87t <file.teax> <file.cfg> [...] --sides "MV side=CT 52T,LV side=CT XFMR"
                               independent 87T Idiff/Irest from sampled currents and the settings
@@ -140,10 +141,10 @@ def cmd_manuals(argv: list[str]) -> None:
             print(f"  {h.doc}, p. {h.page}  {h.section}\n      {h.snippet}")
 
 
-def cmd_station_diff(a: str, b: str) -> int:
+def cmd_station_diff(a: str, b: str, renames: list[str] | None = None) -> int:
     from siprotec_toolkit.core import supervision as sv
 
-    found = sv.scd_diff(a, b)
+    found = sv.scd_diff(a, b, dict(r.split("=", 1) for r in (renames or [])))
     print(f"{len(found)} finding(s)")
     for f in found:
         print(f"  [{f.severity}] {f.rule}: {f.where}: {f.detail}")
@@ -203,8 +204,9 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["diff87t"] and len(argv) >= 3:
         cmd_diff87t(argv[1:])
         return 0
-    if len(argv) == 3 and argv[0] == "station-diff":
-        return cmd_station_diff(argv[1], argv[2])
+    if len(argv) >= 3 and argv[0] == "station-diff":
+        ren = [x for x in argv[3:] if "=" in x]
+        return cmd_station_diff(argv[1], argv[2], ren)
     if len(argv) == 3 and argv[0] == "supervision":
         return cmd_supervision(argv[1], argv[2])
     if argv[:1] == ["derive"] and len(argv) >= 3:
