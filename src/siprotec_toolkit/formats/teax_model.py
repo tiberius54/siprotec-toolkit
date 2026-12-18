@@ -73,6 +73,7 @@ class Bay:
 _SIGNAL_LIB = {  # data-object type -> item in Types > User-defined functions > User-defined signals
     "DPS": "Double-point indication (DPS)",
     "SPS": "Single-point indication, stored (SPS)",
+    "SPC": "Single-point controllable (SPC)",
 }
 
 
@@ -88,7 +89,8 @@ class UserSignal:
         """Short signal type as DIGSI's user-defined signal library names it."""
         t = self.do_type.replace("SIPROTEC5_DOType_", "")
         if t.startswith("ComProxy_"):
-            return "External Signals > " + {"SPS": "Single-point indication (SPS)"}.get(t.split("_")[1], t.split("_")[1]) + " (from GOOSE)"
+            return "External Signals > " + {"SPS": "Single-point indication (SPS)",
+                                            "DPC": "Controllable double point (DPC)"}.get(t.split("_")[1], t.split("_")[1]) + " (from GOOSE)"
         return _SIGNAL_LIB.get(t.split("_")[0], t.split("_")[0])
 
 
@@ -155,6 +157,7 @@ class Device:
     iec_structure: dict[str, str] = field(default_factory=dict)  # IEC61850Structure view attributes
     external_signals: list[UserSignal] = field(default_factory=list)  # GOOSE receive signals added to functions
     external_paths: dict[str, str] = field(default_factory=dict)  # signal internal name -> IED/LD/LN/DO
+    added_signals: list[tuple[str, UserSignal]] = field(default_factory=list)  # (block path, user signal) in non-user blocks
 
     @property
     def device_type(self) -> str:
@@ -291,6 +294,10 @@ def load(path: str | Path) -> Device:
                                  el.get("applicationLibItemName", ""))
                 dev.external_signals.append(sig)
                 dev.external_paths[sig.internal] = el.get("iecSourcePath", "")
+            elif tag == "Signal" and cur_ub is None and "_UDEF" in el.get("applicationLibItemName", ""):
+                dev.added_signals.append((" > ".join(n for n in stack if n) or "Device",
+                                          UserSignal(el.get("displayName", ""), el.get("internalName", ""),
+                                                     el.get("applicationLibItemName", ""))))
             elif tag == "SignalSource" and cur_ub is not None and parent == "Signal" and cur_ub.signals:
                 cur_ub.signals[-1].sources.append(
                     f"{el.get('ioType', '')} {el.get('internalName', '')} ({el.get('value', '')})")

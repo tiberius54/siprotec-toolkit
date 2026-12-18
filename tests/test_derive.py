@@ -63,7 +63,7 @@ def test_derive_with_baseline_keeps_only_real_changes():
     ct = steps["Set Power system > MU_CT1"]["verified_changes"]
     assert ct == [{"param": "CT 3-phase: Rated primary current", "from": "1", "to": "1000", "unit": "A"}]
     fn = steps["Set up the measuring points (Power system)"]["verified_changes"]
-    assert fn == [{"param": "Rename function Meas.point I-3ph 1", "from": "Meas.point I-3ph 1", "to": "MU_CT1"}]
+    assert fn == [{"param": "Rename Meas.point I-3ph 1", "from": "Meas.point I-3ph 1", "to": "MU_CT1"}]
     prot = steps["Set up the FEEDER PROT function group"]["verified_changes"]
     assert prot == [{"param": "Rename function group VI 3ph 1", "from": "VI 3ph 1", "to": "FEEDER PROT"},
                     {"param": "Delete function 67 Dir.OC-3ph-B1", "from": "67 Dir.OC-3ph-B1",

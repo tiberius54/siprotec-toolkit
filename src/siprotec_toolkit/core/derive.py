@@ -101,7 +101,7 @@ _PORT_OPTIONS: dict[str, list[tuple[str, str]]] = {
 }
 _SLAVE_HIDDEN = {"Clock priority 1", "Clock priority 2", "Seamless changeover"}  # hidden when Slave only is on
 _VALUE_DISPLAY = {  # TEA-X value -> what DIGSI shows
-    ("Accepted SmpSynch", "on local or global sync."): "2 (local or global sync.)",
+    ("Accepted SmpSynch", "on local or global sync."): "2",
 }
 _ON = {"true": "on", "false": "off"}
 
@@ -116,7 +116,7 @@ def _ip_interface(ap, base_ap) -> list[dict]:
     """IP interfaces page: address, VLAN settings and MTU size settings groups."""
     n, bn = ap.network, (base_ap.network if base_ap is not None else {})
     rows = [("IP address", None, ap.ip, base_ap.ip if base_ap is not None else None),
-            ("Subnet mask", None, ap.mask, base_ap.mask if base_ap is not None else None)]
+            ("Subnetwork mask", None, ap.mask, base_ap.mask if base_ap is not None else None)]
     if "IPV4.useIPProt" in n:
         rows.append(("Use IP protocol", "IPV4.useIPProt", None, None))
     if n.get("IPV4.useIPRouter") == "false":
@@ -192,7 +192,7 @@ def _port_steps(dev: Device, ap, base_ap, settings: TeaX | None, baseline: TeaX 
     if ap.module.startswith("J:"):  # the onboard service port has only its IP interface
         return [_Step(
             STAGES[1], f"Set the Ethernet interface {ap.module}", f"{ui} IP interfaces",
-            [{"param": "IP address", "from": None, "to": ap.ip}, {"param": "Subnet mask", "from": None, "to": ap.mask}],
+            [{"param": "IP address", "from": None, "to": ap.ip}, {"param": "Subnetwork mask", "from": None, "to": ap.mask}],
             why="The onboard port J is the local DIGSI service port.", notes=_port_notes(ap),
             topic="Ethernet module IP address protocols", manual="digsi",
         )]
@@ -241,7 +241,8 @@ def _port_steps(dev: Device, ap, base_ap, settings: TeaX | None, baseline: TeaX 
         why=_SECTION_WHY["Redundancy"],
         notes=(("With PRP both fibre ports of the module carry the same frames, one into LAN A and one into LAN B. "
                 if "PRP" in red else "") +
-               ("Confirm the 'Change protocol selection' prompt with Yes." if red and red[0] != "Line Mode"
+               ("Confirm the prompt 'Change protocol selection (4106:000007)' with Yes; the Line Mode settings are "
+                "discarded." if red and red[0] != "Line Mode"
                 else "Line Mode is the default; nothing to change.")),
         topic=_SECTION_TOPIC["Redundancy"], manual="digsi",
     ))
@@ -270,8 +271,9 @@ def _network_notes(ap) -> str:
         notes.append("This port can act as PTP grandmaster for the process bus. Only one grandmaster should win the "
                      "best-master election; the clock priorities decide it.")
     if "IEEE 1588" in ap.protocols:
-        notes.append("Protocols > Network only has the IEEE 1588 tick box; Settings > IEEE 1588 appears after it is "
-                     "ticked. The values listed are what DIGSI shows by default for this clock role; change only "
+        notes.append("Protocols > Network lists DCP (on by default), SNTP, IEEE 1588 and SNMP: tick only IEEE 1588 "
+                     "(the tick may show only after you click another row). Settings > IEEE 1588 appears after it is "
+                     "ticked; ticking OC grandmaster-capable turns Slave only off. The values listed are what DIGSI shows by default for this clock role; change only "
                      "what differs.")
     return " ".join(notes)
 
@@ -316,6 +318,15 @@ def _iec_visibility_steps(dev: Device, base: Device | None) -> list[_Step]:
     )]
 
 
+def _appid(v: str | None) -> str | None:
+    if not v:
+        return v
+    try:
+        return f"{int(v, 16)} (= 0x{v.upper()})"
+    except ValueError:
+        return v
+
+
 def _short_version(v: str) -> str:
     m = re.match(r"V?(\d+)\.(\d+)", v or "")
     return f"V{m.group(1)}.{m.group(2)}" if m else v
@@ -330,7 +341,7 @@ def _changes_list(items) -> list[dict]:
 
 
 # Exported as read-only but chosen by the engineer (DIGSI greys it on the settings page): keep it in the guide.
-_READONLY_KEEP = {("HzRtg", "General")}
+_READONLY_KEEP: set[tuple[str, str]] = set()  # e.g. ("HzRtg", "General"); rated frequency has its own step
 
 _SETTING_DISPLAY = {  # TEA-X enum value -> what DIGSI shows
     "UnitSI": "SI", "UnitUS": "US", "On": "on", "Off": "off",
@@ -491,12 +502,10 @@ def _settings_steps(settings: TeaX, dev: Device, baseline: TeaX | None,
             notes.append("After Time protocol 1 = IEEE 1588, DIGSI adds the port, channel and time-zone rows and "
                          "fills them itself; close and reopen the editor to see them, then check them against the list.")
         if fn_type.get(tuple(page.split(" > ")[:2])) == "FNType_PBMergingUnit":
-            notes.append("This is one table row per stream; the same row is also editable in Merging-unit routing. "
+            notes.append("Set the sampling rate before the SCD is created in the IEC 61850 steps. "
+                         "This is one table row per stream; the same row is also editable in Merging-unit routing. "
                          "The VlanID column there is the stream's VLAN; the SCD's VLAN-ID for the SMV is set in the "
                          "System Configurator's Network tab.")
-        if any(c["param"] == "Rated frequency" for c in changes):
-            notes.append("Rated frequency is in the General > Device section (drop-down 50 Hz / 60 Hz); set it "
-                         "before routing the CTs, which take it over.")
         if any(c["param"] == "Station name" for c in changes):
             notes.append("Set the Station name drop-down to User-defined first, then type the name.")
         if ranges:
@@ -617,7 +626,7 @@ def _bay_steps(dev: Device, base: Device | None) -> list[_Step]:
         ch += [{"param": "Function group in bay", "from": None, "to": g} for g in b.groups]
         out.append(_Step(
             STAGES[2], f"Create the bay {b.name} and move its function groups into it",
-            (f"Drag Libraries > Global DIGSI 5 Library > Types > the {dev.device_type} device folder > Bay > Bay onto "
+            (f"Drag {_lib(dev)} > Bay > Bay onto "
              f"the device, rename it (F2); then in the project tree drag {', '.join(b.groups)} onto the bay (this "
              "makes a copy) and delete the device-level originals (right-click > Delete > Yes)"),
             ch,
@@ -671,6 +680,49 @@ def _user_block_steps(dev: Device, base: Device | None) -> list[_Step]:
     return out
 
 
+def _breaker_path(dev: Device) -> str:
+    g = next((g for g in dev.function_groups if g.lib_type == "FGType_Breaker_3pol"), None)
+    if g is None:
+        return "the circuit-breaker group"
+    return f"{g.bay} > {g.name}" if g.bay else g.name
+
+
+def _added_signal_steps(dev: Device, base: Device | None) -> list[_Step]:
+    """User-defined signals added to existing blocks (e.g. an SPC in the device's General block) and
+    display pages, compared with the template."""
+    have = {(p, x.name) for p, x in base.added_signals} if base is not None else set()
+    now = {(p, x.name) for p, x in dev.added_signals}
+    out = []
+    pages_new = [x.name for p, x in dev.added_signals if p == "Display pages" and (p, x.name) not in have]
+    pages_gone = sorted(n for p, n in have if p == "Display pages" and (p, n) not in now)
+    if pages_new or pages_gone:
+        out.append(_Step(
+            STAGES[2], "Set up the display pages",
+            f"Project tree > {dev.name} > Display pages: right-click > Add new display page / right-click a page > Delete",
+            [{"param": f"Delete display page {n}", "from": n, "to": "right-click > Delete > Yes"} for n in pages_gone] +
+            [{"param": "Add display page", "from": None, "to": n} for n in pages_new],
+            why="Display pages are what the operator sees on the device front panel.",
+            notes="Draw each page's content as in the finished project; the export lists the pages but not their drawing.",
+            topic="display page add", manual="digsi",
+        ))
+    sigs = [(p, x) for p, x in dev.added_signals if p != "Display pages" and (p, x.name) not in have]
+    gone = sorted((p, n) for p, n in have if p != "Display pages" and (p, n) not in now)
+    if sigs or gone:
+        out.append(_Step(
+            STAGES[2], "Add and remove user-defined signals in existing blocks",
+            (f"Project tree > {dev.name} > Information routing: drag the signal from Libraries > Global DIGSI 5 "
+             "Library > Types > User-defined functions > User-defined signals onto the block; right-click a signal "
+             "> Delete to remove it"),
+            [{"param": f"{p}: add {x.name}", "from": None, "to": f"{x.kind}, IEC 61850 name {x.internal}"}
+             for p, x in sigs] +
+            [{"param": f"{p}: delete {n}", "from": n, "to": "right-click > Delete > Yes"} for p, n in gone],
+            why="Signals the template has no function for, for example a SCADA on/off switch, are user-defined "
+                "signals in an existing block.",
+            topic="user-defined signal single-point controllable", manual="digsi",
+        ))
+    return out
+
+
 def _external_signal_steps(dev: Device, base: Device | None) -> list[_Step]:
     """External signals are GOOSE receive points added to an existing function (e.g. the breaker's XCBR)."""
     have = {x.internal for x in base.external_signals} if base is not None else set()
@@ -686,16 +738,53 @@ def _external_signal_steps(dev: Device, base: Device | None) -> list[_Step]:
     for ln, xs in by_ln.items():
         out.append(_Step(
             STAGES[2], f"Add the external GOOSE receive signals to {ln}",
-            (f"Project tree > {dev.name} > Information routing: right-click the function block that holds {ln} "
-             "(e.g. the circuit-breaker group's Circuit break.) > Add new signal > External signals"),
+            (f"Project tree > {dev.name} > Information routing > {_breaker_path(dev)}: right-click Circuit break. > "
+             "Add new signal > tab External; then Properties > Details > 'IEC 61850 name:'"),
             [{"param": f"External signal {x.name}", "from": None,
-              "to": f"{x.kind.replace(' (from GOOSE)', '')}, IEC 61850 name {x.internal}"} for x in xs],
+              "to": f"{x.kind.replace('External Signals > ', '').replace(' (from GOOSE)', '')}, IEC 61850 name {x.internal}"}
+             for x in xs],
             why="A GOOSE subscription needs a receiving signal in the subscriber; external signals are those "
                 "receive points, and they appear as data objects of the logical node in the SCD.",
-            notes="Without them the GOOSE subscription step has no destination to drop on.",
+            notes="Set the count with the spinner (typing in the box gave wrong counts). Without these signals the "
+                  "GOOSE subscription step has no destination to drop on.",
             topic="external signal GOOSE receive add new signal", manual="digsi",
         ))
     return out
+
+
+def _consistency_steps(dev: Device, base: Device | None) -> list[_Step]:
+    """Deleting measuring points and copying groups into a bay leaves charts, breaker links and display-page
+    values pointing at nothing; DIGSI refuses the export until they are cleared."""
+    if base is None:
+        return []
+    mp_types = {"FNType_MUVoltage_3ph", "FNType_MUCurrent_3ph", "FNType_MUVoltage_1ph", "FNType_MUCurrent_1ph"}
+    now_types = [f.lib_type for g in dev.function_groups if g.lib_type == "FGType_PowerSystem" for f in g.functions]
+    gone = [f.name for g in base.function_groups if g.lib_type == "FGType_PowerSystem" for f in g.functions
+            if f.lib_type in mp_types and f.lib_type not in now_types]
+    bays = [b for b in dev.bays if b.name not in {x.name for x in base.bays}]
+    if not gone and not bays:
+        return []
+    ch = []
+    if gone:
+        ch.append({"param": "Charts > Group warning", "from": None,
+                   "to": f"remove the inputs from {', '.join(gone)}"})
+    for b in bays:
+        prot = [g for g in b.groups if any(x.name == g and x.lib_type == "FGType_StandardUI" for x in dev.function_groups)]
+        brk = [g for g in b.groups if any(x.name == g and x.lib_type == "FGType_Breaker_3pol" for x in dev.function_groups)]
+        if prot and brk:
+            ch.append({"param": "Function-group connections > protection <-> circuit breaker", "from": None,
+                       "to": f"{prot[0]} -> {brk[0]}: X"})
+    ch.append({"param": "Display pages", "from": None,
+               "to": "open each page and delete analog values that no longer have a signal"})
+    ch.append({"param": "Edit > Run advanced consistency check and function-charts (CFC) compilation", "from": None,
+               "to": "Inconsistencies tab empty"})
+    return [_Step(
+        STAGES[5], "Clear the inconsistencies before the IEC 61850 steps",
+        f"Project tree > {dev.name}: Charts, Function-group connections, Display pages; then Edit menu", ch,
+        why="Deleted measuring points and groups copied into a bay leave charts, links and display values without "
+            "a signal; DIGSI refuses the TEA-X export and the station export while these remain.",
+        topic="consistency check CFC compilation inconsistency", manual="digsi",
+    )]
 
 
 def _cleanup_steps(dev: Device, base: Device | None) -> list[_Step]:
@@ -719,6 +808,13 @@ def _cleanup_steps(dev: Device, base: Device | None) -> list[_Step]:
             "refuses the TEA-X export and the load while these inconsistencies remain.",
         topic="CFC chart interlocking display page inconsistency", manual="digsi",
     )]
+
+
+_LIB_FOLDER = {"6MU85": "Merging Unit > 6MU85 Merging unit", "7SX85": "Universal devices > 7SX85 Universal device"}
+
+
+def _lib(dev: Device) -> str:
+    return "Libraries > Global DIGSI 5 Library > Types > " + _LIB_FOLDER.get(dev.device_type, f"the {dev.device_type} folder")
 
 
 _FG_LABEL = {"FGType_UserDef": "user-defined function group (Libraries > Global DIGSI 5 Library > Types > "
@@ -778,6 +874,13 @@ def _function_steps(dev: Device, base: Device | None) -> list[_Step]:
                 ch += [{"param": f"Delete function block {n}", "from": n, "to": "right-click > Delete > Yes"}
                        for n, t in bfg.blocks if t not in have_blocks]
         if ch and fg.lib_type == "FGType_PowerSystem":
+            for c in ch:
+                if c["param"] == "Add function":
+                    c["param"], c["to"] = "Add (3-phase, Count 1), then rename to", c["to"].split(" (library type")[0]
+                elif c["param"].startswith("Rename function "):
+                    c["param"] = "Rename " + c["param"][len("Rename function "):]
+                elif c["param"].startswith("Delete function "):
+                    c["param"] = "Delete " + c["param"][len("Delete function "):]
             steps.append(_Step(
                 STAGES[2], "Set up the measuring points (Power system)",
                 (f"Project tree > {dev.name} > Measuring-points routing, tabs Current- and Voltage-measuring points: "
@@ -790,9 +893,11 @@ def _function_steps(dev: Device, base: Device | None) -> list[_Step]:
                 topic="measuring point add rename current voltage", manual="digsi"))
             continue
         if ch and fg.lib_type in _AUTO_FGS:
-            steps.append(_Step(STAGES[2], f"Check the {fg.name} function group", ui, ch,
-                               why=_AUTO_FGS[fg.lib_type], notes="Do not add it by hand; check it is there after the "
-                               "IEC 61850 steps.", topic="function group library add function", manual="digsi"))
+            steps.append(_Step(STAGES[2], f"Check the {fg.name} function group",
+                               f"Project tree > {dev.name} > Information routing > {fg.name} (it is not shown under "
+                               "Settings or in the single-line block)", ch,
+                               why=_AUTO_FGS[fg.lib_type], notes="Do not add it by hand: DIGSI creates it as soon as "
+                               "9-2 Client or 9-2 Merg.unit is ticked.", topic="function group library add function", manual="digsi"))
         elif ch:
             notes = []
             if any(c["param"].startswith("Rename function group") for c in ch):
@@ -802,8 +907,11 @@ def _function_steps(dev: Device, base: Device | None) -> list[_Step]:
                 notes.append("Delete in the Single-line block: expand the group, right-click the function > "
                              "Delete > Yes.")
             if any(c["param"] == "Function group" for c in ch):
-                notes.append(f"Drag the group from Libraries > Global DIGSI 5 Library > Types > the "
-                             f"{dev.device_type} folder; functions that come with the group need no adding.")
+                notes.append(("Drag Libraries > Global DIGSI 5 Library > Types > User-defined functions > "
+                              "User-defined function group" if fg.lib_type == "FGType_UserDef" else
+                              f"Drag the group from {_lib(dev)} (e.g. FG Voltage/current 3ph > VI 3ph)") +
+                             f" onto Project tree > {dev.name} > Settings (dropping it on the single-line block does "
+                             "nothing), then rename it with F2. Functions that come with the group need no adding.")
             steps.append(_Step(STAGES[2], f"Set up the {fg.name} function group", ui, ch, why=why_add,
                                notes=" ".join(notes), topic="function group library add function", manual="digsi"))
     if base is not None:
@@ -860,7 +968,8 @@ def derive(
 
     steps.append(_Step(
         STAGES[0], "Name the device and its IEC 61850 name",
-        f"Project tree > {dev.name} > Device information > Details",
+        (f"Project tree > {dev.device_type} (the new device) > Device information, tab Device information, "
+         "section General"),
         [{"param": "Name", "from": dev.device_type, "to": dev.name},
          {"param": "IEC 61850 name", "from": "SIP", "to": ied if scd is not None and ied in scd.ieds else None},
          {"param": "IEC edition (check)", "from": None, "to": (scd.edition if scd is not None else None)}],
@@ -869,6 +978,20 @@ def derive(
         why="The IEC 61850 name becomes the IED name in the SCD file and in every GOOSE and SV reference; it must start with a letter and contain only letters, digits and underscores.",
         topic="device information IEC 61850 name edition", manual="digsi",
     ))
+
+    hz = next((x for x in settings.settings if x.internal == "HzRtg" and x.path == "General" and x.values), None)
+    hz_before = next((x.values.get(1) for x in baseline.settings
+                      if x.internal == "HzRtg" and x.path == "General"), None) if baseline is not None else None
+    if hz is not None and hz.values.get(1) != hz_before:
+        steps.append(_Step(
+            STAGES[0], "Set the rated frequency",
+            f"Project tree > {dev.name} > Settings > Device settings > General > Device: 91.101 Rated frequency",
+            [{"param": "Rated frequency", "from": hz_before, "to": hz.values.get(1)}],
+            why="Every CT and VT measuring point takes over the device's rated frequency when it is routed, so it "
+                "is set before any measuring point is touched.",
+            notes="Drop-down 50 Hz / 60 Hz.",
+            topic="rated frequency device settings", manual="digsi",
+        ))
 
     # 2. hardware and Ethernet
     hw = [{"param": "Module", "from": None, "to": m.type} for m in dev.modules]
@@ -892,6 +1015,7 @@ def derive(
     steps += fn_steps[:n_del] + _cleanup_steps(dev, baseline_dev) + _bay_steps(dev, baseline_dev) + fn_steps[n_del:]
     steps += _user_block_steps(dev, baseline_dev)
     steps += _external_signal_steps(dev, baseline_dev)
+    steps += _added_signal_steps(dev, baseline_dev)
 
     # 4. measuring points
     for mp in dev.measuring_points:
@@ -966,6 +1090,8 @@ def derive(
             topic=f"information routing {target}", manual="digsi",
         ))
 
+    steps += _consistency_steps(dev, baseline_dev)
+
     # 7. IEC 61850 / process bus. Order and menu paths follow the DIGSI 5 GOOSE and
     # merging-unit procedures: create the station, assign devices, create the SCD,
     # engineer GOOSE/SMV in the System Configurator, then import back into DIGSI.
@@ -996,17 +1122,19 @@ def derive(
             tab = "GOOSE" if cb.kind == "GOOSE" else "SMV"
             how = (f"{cfg} > GOOSE: drag the first data object from Source catalog ({cb.ied} > logical node) onto the "
                    "station row (this creates the GOOSE application and dataset), then drag the rest onto the "
-                   "DataSet row. Addresses: Network tab"
+                   "DataSet row. Addresses: select the dataset row > Properties > Configuration > '...' > "
+                   "Default_subnet row (Application number in decimal, MAC address)"
                    if tab == "GOOSE" else
                    f"{cfg} > SMV: check the stream the merging unit publishes (defined in DIGSI under "
-                   "Protocols > 9-2 Merg.unit and Merging-unit routing > stream row > Properties > Settings). Addresses: Network tab")
+                   "Protocols > 9-2 Merg.unit and Merging-unit routing > stream row > Properties > Settings). Addresses: select the dataset row > "
+                   "Properties > Configuration > '...' (APPID typed in decimal)")
             steps.append(_Step(
                 STAGES[6], f"Publish {cb.kind} control block {cb.name} with dataset {cb.dataset}", how, [
                     {"param": "Control block", "from": None, "to": cb.ref},
                     {"param": "Dataset", "from": None, "to": f"{cb.dataset} ({len(cb.fcdas)} items)"},
                     *({"param": "Dataset item", "from": None, "to": f.ref} for f in cb.fcdas[:12]),
                     {"param": "MAC address", "from": None, "to": a.get("MAC-Address")},
-                    {"param": "APPID", "from": None, "to": a.get("APPID")},
+                    {"param": "APPID (type it in decimal)", "from": None, "to": _appid(a.get("APPID"))},
                     {"param": "VLAN ID", "from": None, "to": a.get("VLAN-ID")},
                 ],
                 why="Each publisher needs a unique multicast MAC and APPID so subscribers can filter its frames.",
@@ -1044,15 +1172,15 @@ def derive(
                 STAGES[6], "Import the station back into DIGSI and check the result",
                 (f"Save (Ctrl+S) and close the {cfg}; then open Project tree > IEC 61850 stations > {dev.iec_station} "
                  "and click Import changes from IEC 61850 System Configurator in the editor toolbar"),
-                [{"param": "SCD imported", "from": None,
-                  "to": f"{scd.header_id} version {scd.header_version} revision {scd.header_revision}".strip()},
+                [{"param": "Import result", "from": None, "to": "Successfully imported."},
                  {"param": "Import overview", "from": None,
-                  "to": "all checks green, including unconnected GOOSE inputs and unused supervision (LGOS/LSVS)"}],
+                  "to": "all checks green, including 'Check for unused supervision (LGOS/LSVS)'"}],
                 why="DIGSI only uses the GOOSE and SV engineering after the station is imported back into the project.",
                 notes=("When DIGSI shows the Secondary-value update dialog, tick each process-bus client device so its "
                        "CT secondary values follow the merging unit's ratio. "
-                       "Then open Settings > Com. supervision and confirm each GOOSE/SV supervision references its "
-                       "subscription: an import of a device TEA-X can clear these references."),
+                       "The supervision references are checked by the Import overview line 'Check for unused "
+                       "supervision (LGOS/LSVS)'; an import of a device TEA-X can clear them, so look at that line "
+                       "after any TEA-X import."),
                 topic="import changes IEC 61850 System Configurator", manual="digsi",
             ))
 
