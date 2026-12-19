@@ -41,6 +41,7 @@ STAGES = [
     "Settings",
     "Information routing",
     "IEC 61850 and process bus",
+    "Test and commissioning",
 ]
 
 # Function groups in the order an engineer sets them, by DIGSI library type.
@@ -347,6 +348,76 @@ def _iec_visibility_steps(dev: Device, base: Device | None) -> list[_Step]:
         notes="Set this before creating the SCD in the IEC 61850 steps.",
         topic="visibility SIPROTEC extensions IEC 61850 structure", manual="digsi",
     )]
+
+
+_HOMEPAGE_PORT = {"J": 8080, "E": 8081, "F": 8082, "N": 8083, "P": 8084}
+
+
+def _test_support_step(settings: TeaX, dev: Device, scd: Scl | None, ied: str) -> list[_Step]:
+    """A check of the device-wide test switches and GOOSE supervision, set on purpose rather than left as found."""
+    by_internal = {st.internal: st for st in settings.settings if st.path.split(" > ")[0] == "General"}
+    val = lambda k: _SETTING_DISPLAY.get(by_internal[k].values.get(1), by_internal[k].values.get(1)) if k in by_internal else None
+    goose = scd is not None and any(x.subscriber == ied for x in scd.extrefs) or any(
+        "GOOSE" in fg.name and "supervision" in fg.name.lower() or fg.name == "ComSupervision_GOOSE"
+        for fg in dev.function_groups)
+    process_bus = any("9-2" in p for ap in dev.access_points for p in ap.protocols)
+    ch = [{"param": "Test support: Activate device test mode (91.150)", "from": None, "to": val("EnTestMod")},
+          {"param": "Test support: Oper.bin.outp. under test (91.151)", "from": None, "to": val("RelBoOnTst")}]
+    if process_bus or goose:
+        ch.append({"param": "IEC 61850: LDevice Mod controllable (91.181)", "from": None, "to": val("LDModCtl")})
+    if goose:
+        ch.append({"param": "Enable GOOSE supervision (check box)", "from": None, "to": "ticked"})
+    if all(c["to"] is None for c in ch):
+        return []
+    return [_Step(
+        "Settings", "Check test support" + (" and GOOSE supervision" if goose else ""),
+        f"Project tree > {dev.name} > Settings > Device settings > General (Test support and IEC 61850 rows)"
+        + ("; Enable GOOSE supervision is a check box on the same page" if goose else ""),
+        ch,
+        why="Activate device test mode adds the IEC 61850 test bit to everything the device sends while in Test; "
+            "Oper.bin.outp. under test decides whether functions in Test may operate relay outputs. "
+            + ("LDevice Mod controllable lets a test client put one logical device into Test (V9.70 and later). "
+               if process_bus or goose else "")
+            + ("GOOSE supervision (LGOS) reports why a subscription is not accepted." if goose else ""),
+        notes="Set these to what the site's test procedure needs; values listed are this project's. Turn test "
+              "support off again after testing. Switch the device to Test before enabling IEC 61850 simulation, "
+              "and the reverse when finishing."
+              + (" GOOSE supervision needs IEC 61850 Edition 2 or later and firmware V7.80 or later; DIGSI ticks it "
+                 "when the IEC 61850-8-1 protocol is added, so check it is still ticked after a TEA-X import."
+                 if goose else ""),
+        topic="test support activate device test mode binary outputs under test", manual="device",
+    )]
+
+
+def _homepage_steps(dev: Device) -> list[_Step]:
+    """One check per Ethernet module on its homepage: link, time sync, and the GOOSE/SV it sees."""
+    steps = []
+    for ap in dev.access_points:
+        slot = ap.module.split(":")[0]
+        if not ap.ip or slot not in _HOMEPAGE_PORT or "ETH" not in ap.module:
+            continue
+        process_bus = any("9-2" in p for p in ap.protocols)
+        has_ptp = any("1588" in p or "PTP" in p for p in ap.protocols) or "1588" in str(ap.options)
+        url = f"http://{ap.ip}:{_HOMEPAGE_PORT[slot]}"
+        ch = [{"param": "Homepage address", "from": None, "to": url},
+              {"param": "Port link and settings", "from": None, "to": "link up, IP and protocols as configured"}]
+        if has_ptp or process_bus:
+            ch.append({"param": "PTP service status", "from": None, "to": "Locked, grandmaster as planned"})
+        if process_bus:
+            ch.append({"param": "SV streams and ConfigRev", "from": None, "to": "every subscribed stream received, ConfigRev matches the SCD"})
+        steps.append(_Step(
+            "Test and commissioning", f"Check port {ap.module} on the device homepage",
+            f"Browser on the engineering PC > {url} (the module's IP address, port {_HOMEPAGE_PORT[slot]} for slot {slot})",
+            ch,
+            why="The homepage shows what the module really sees on the network, which DIGSI cannot: link state, "
+                "time-sync lock and the streams it receives.",
+            notes="The homepage must be switched on for this port in DIGSI under the port's protocol settings and "
+                  "loaded into the device. Homepage ports: J 8080, E 8081, F 8082, N 8083, P 8084. Missed PTP "
+                  "telegrams show as changing counters on the PTP page; the protection unit's own homepage shows "
+                  "loss of synchronization. Switch the homepage off again if the site's security policy requires it.",
+            topic="homepage Ethernet module web browser diagnosis", manual="digsi",
+        ))
+    return steps
 
 
 def _appid(v: str | None) -> str | None:
@@ -1102,6 +1173,7 @@ def derive(
     # 5. settings
     steps += _settings_steps(settings, dev, baseline, baseline_dev)
     steps += _iec_visibility_steps(dev, baseline_dev)
+    steps += _test_support_step(settings, dev, scd, ied)
 
     # 6. routing
     base_routes = {_route_identity(r, baseline_dev) for r in baseline_dev.routings} if baseline_dev else set()
@@ -1230,6 +1302,9 @@ def derive(
                        "after any TEA-X import."),
                 topic="import changes IEC 61850 System Configurator", manual="digsi",
             ))
+
+    # 8. test and commissioning
+    steps += _homepage_steps(dev)
 
     # assemble
     log = steplog.new_session(
