@@ -86,7 +86,7 @@ def test_derive_iec_steps_and_refs(tmp_path):
     subs = [s for s in log["steps"] if s["action"].startswith("Subscribe SUB")]
     assert len(subs) == 2 and [s["ui_path"].split(":")[0] for s in subs] == [
         "IEC 61850 System Configurator > GOOSE", "IEC 61850 System Configurator > SMV"]
-    last = log["steps"][-1]
+    last = [s for s in log["steps"] if s["stage"] == "IEC 61850 and process bus"][-1]
     assert last["action"].startswith("Import the station") and "can clear" in last["notes"]
     names = [s["action"] for s in log["steps"]]
     assert names.index("Create IEC station 1 and assign RELAY1") < names.index(subs[0]["action"])
@@ -187,3 +187,14 @@ def test_manuals_db_found_from_any_folder(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # an MCP client's own folder: falls back to the package's parents, else relative
     assert manuals.default_db() in (manuals.DEFAULT_DB, *[p / manuals.DEFAULT_DB for p in
                                                          __import__("pathlib").Path(manuals.__file__).resolve().parents])
+
+
+def test_derive_test_support_and_homepage():
+    log = derive.derive(teax.load(DEV), teax_model.load(DEV), scd=scl.load(FIX / "scl" / "station.scd"), ied="SUB")
+    ts = [s for s in log["steps"] if s["action"].startswith("Check test support")]
+    assert len(ts) == 1 and ts[0]["stage"] == "Settings"
+    params = [c["param"] for c in ts[0]["verified_changes"]]
+    assert "Enable GOOSE supervision (check box)" in params
+    hp = [s for s in log["steps"] if s["stage"] == "Test and commissioning"]
+    assert hp and all(s["action"].endswith("on the device homepage") for s in hp)
+    assert all(s["verified_changes"][0]["to"].startswith("http://") for s in hp)
