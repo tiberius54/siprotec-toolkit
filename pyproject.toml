@@ -28,7 +28,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-siprotec_toolkit = ["capture/*.json", "ui/*.html", "ui/*.js", "digsi/*.json"]
+siprotec_toolkit = ["capture/*.json", "ui/*.html", "ui/*.js", "digsi/*.json", "agent/skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -16,7 +16,8 @@ Design: [SIPROTEC engineering toolkit design](https://claude.ai/artifact/QmgcsmV
 | `capture/` | Step log schema and recorder |
 | `generators/` | Guides, lab exercises, slides, quizzes from step logs |
 | `knowledge/` | Manual index with page references |
-| `mcp_server/` | Tools exposed to any AI agent |
+| `agent/` | Tool registry with safety tiers, audit log, workflow skills, `setup-ai` |
+| `mcp_server/` | MCP server built from the registry, for any AI agent |
 
 ## Step logs
 
@@ -152,3 +153,23 @@ Derive the configuration steps of a finished project and write a guide
 Add `--baseline blank.teax` (an export of a blank device with the same product
 code and application template) so that only settings changed from the
 defaults become steps. MCP tools: `derive_guide`, `search_manuals`.
+
+## Use with any AI
+
+The toolkit works the same from Claude, OpenAI Codex, Gemini CLI, GitHub Copilot in VS Code, Cursor,
+LM Studio (local models) or any other MCP client. One command connects a client:
+
+```
+siprotec setup-ai --list                      # supported clients and their config files
+siprotec setup-ai --client codex              # show what would be written
+siprotec setup-ai --client codex --write      # write it (old config backed up) and copy the skills
+siprotec-mcp --http                           # or serve http://127.0.0.1:8766/mcp for other clients
+```
+
+Every tool comes from one registry (`src/siprotec_toolkit/agent/tools.py`) with a safety tier
+(`read`, `write-copy`, `live-read`). No tool writes to a relay or imports into DIGSI; write tools
+refuse an existing output path; the read-only live MMS survey is offered only with
+`siprotec-mcp --allow-live-read`. Every call from any AI goes to `data/ai_audit/<date>.jsonl`
+with the client name, arguments and a hash of the result. Rules for agents are in `AGENTS.md`;
+four workflow skills (fault analysis, settings change, station troubleshooting, configuration
+guide) are in `src/siprotec_toolkit/agent/skills/` and are also offered as MCP prompts.

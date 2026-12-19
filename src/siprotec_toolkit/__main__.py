@@ -23,6 +23,8 @@
   mms --open survey.json --scd station.scd    compare a saved survey offline
   manuals index <folder> [--db manuals.db]    index the manual PDFs page by page
   manuals search <words> [--db manuals.db]    pages that mention all the words
+  setup-ai --client <claude-code|claude-desktop|codex|gemini|vscode|cursor|lmstudio|other> [--write]
+                              connect an AI client to the toolkit's MCP server (and copy the workflow skills)
 """
 
 from __future__ import annotations
@@ -315,6 +317,9 @@ def cmd_mms(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     argv = list(argv)
+    if argv[:1] == ["setup-ai"]:
+        from siprotec_toolkit.agent import setup_ai
+        return setup_ai.main(argv[1:])
     if argv[:1] == ["capture"] and len(argv) >= 2:
         return cmd_capture(argv[1:])
     if argv[:1] == ["mms"] and len(argv) >= 2:
