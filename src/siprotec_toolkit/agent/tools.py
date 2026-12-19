@@ -504,6 +504,42 @@ def search_manuals(query: str, document: str = "", limit: int = 5, manuals_db: s
                                                          limit=limit, doc=document)])
 
 
+@tool("read", "Known issues for a device", ("knowledge",))
+def known_issues(device_type: str = "", version: str = "", teax_file: str = "", words: str = "",
+                 include_unclear: bool = False, limit: int = 50) -> dict:
+    """Siemens known issues (PMS functional limitations) that may apply to a device type and firmware version,
+    or to the device in a TEA-X export. words narrows by text (e.g. "differential test"). Each hit carries its
+    prerequisite: check it against the settings before calling it a cause. Internal use: cite the PMS ID."""
+    from siprotec_toolkit.knowledge import known_issues as ki
+
+    if teax_file:
+        from siprotec_toolkit.formats import teax_model
+        dev = teax_model.load(teax_file)
+        device_type, version = dev.device_type, dev.app_version
+    if not device_type or not version:
+        raise ValueError("give device_type and version, or teax_file")
+    issues = ki.load()
+    if not issues:
+        return {"error": "no known-issue table; run: siprotec knowledge build-issues <PMS Part 1 PDF>"}
+    hits = ki.match(device_type, version, issues, words)
+    shown = [h for h in hits if include_unclear or h.status == "affected"][:limit]
+    return {"device_type": device_type, "version": version,
+            "affected": sum(h.status == "affected" for h in hits), "unclear": sum(h.status == "check" for h in hits),
+            "issues": [{"id": h.issue.id, "status": h.status, "area": h.issue.area, "title": h.issue.title,
+                        "prerequisite": h.issue.prerequisite, "limitation": h.issue.limitation,
+                        "remedy": h.issue.remedy, "why": h.why} for h in shown]}
+
+
+@tool("read", "Rules, limits and procedures", ("knowledge",))
+def knowledge_rules(query: str = "", topic: str = "", kind: str = "") -> list[dict]:
+    """Rules, limits, code tables and test procedures from the knowledge pack, each with its source
+    (document, Siemens entry ID, page). topic: testing, goose, sv, mms, network, time sync, engineering.
+    Cite the source given; never quote the documents themselves."""
+    from siprotec_toolkit.knowledge import pack
+
+    return [pack.as_dict(e) for e in pack.find(query, topic=topic, kind=kind)]
+
+
 # ---- parity with the web UI --------------------------------------------------------------
 # Every web UI route and the tool that gives an AI the same function. None = page-only, with the reason.
 # tests/test_agent.py fails when a route is added without deciding this.
@@ -517,6 +553,8 @@ WEB_ROUTE_TOOLS: dict[str, str | None] = {
     "/api/dz5/open": "dz5_inventory", "/api/dz5/record": "analyze_dz5_record", "/api/dz5/station": "dz5_station",
     "/api/capture": "analyze_capture", "/api/mms/survey": "mms_survey", "/api/mms/open": "compare_mms_survey",
     "/api/mms/compare": "compare_mms_survey",
+    "/api/knowledge/rules": "knowledge_rules", "/api/knowledge/issues": "known_issues",
+    "/api/knowledge/search": "search_manuals",
     "/api/mms/names": None,  # browsing a survey's variable names in the page; mms_survey returns the summary
     "/api/mms/download": None,  # downloading the survey or trace from the page; mms_survey(save_json=...) covers it
 }

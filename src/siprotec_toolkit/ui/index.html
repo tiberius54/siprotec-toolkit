@@ -121,6 +121,7 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
     <button data-tab="station">IEC 61850</button>
     <button data-tab="capture">Network capture</button>
     <button data-tab="mms">MMS live</button>
+    <button data-tab="knowledge">Knowledge</button>
     <button data-tab="guides">Guides</button>
   </nav>
   <div class="safety" title="Never writes, operates or loads anything to a relay">Read-only</div>
@@ -279,6 +280,40 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
     </div>
   </div>
   <div id="mmsOut"></div>
+</section>
+
+<section id="knowledge">
+  <h2>Knowledge</h2>
+  <p class="lead">Rules, limits and test procedures with their source, known Siemens firmware issues for a device, and a search of the local manuals. Each answer names its document and page; the documents themselves stay on this machine.</p>
+  <div class="split">
+    <div class="card"><h3>Rules and procedures</h3>
+      <div class="row">
+        <label class="f">Words<input type="text" id="kqText" placeholder="e.g. test mode, DiagErr, VLAN, clients"></label>
+        <label class="f">Topic<select id="kqTopic"><option value="">all</option></select></label>
+        <button class="btn" id="kqGo">Show</button><span class="busy" id="kqBusy">Loading…</span>
+      </div>
+    </div>
+    <div class="card"><h3>Known issues for a device</h3>
+      <div class="row">
+        <label class="f">Export (.teax)<input type="file" id="kiFile" accept=".teax"></label>
+        <span style="align-self:center">or</span>
+        <label class="f">Device type<input type="text" id="kiType" placeholder="7UT85" style="width:90px"></label>
+        <label class="f">Version<input type="text" id="kiVer" placeholder="V09.30.01" style="width:100px"></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="f">Words (optional)<input type="text" id="kiWords" placeholder="e.g. differential, test, GOOSE"></label>
+        <label class="f"><span><input type="checkbox" id="kiAll"> also unclear ones</span></label>
+        <button class="btn" id="kiGo">Check</button><span class="busy" id="kiBusy">Checking…</span>
+      </div>
+    </div>
+  </div>
+  <div class="card"><h3>Search manuals and documents</h3>
+    <div class="row">
+      <label class="f">Words<input type="text" id="ksText" placeholder="e.g. Oper.bin.outp. under test"></label>
+      <button class="btn" id="ksGo">Search</button><span class="busy" id="ksBusy">Searching…</span>
+    </div>
+  </div>
+  <div id="kOut"></div>
 </section>
 
 <section id="guides">
@@ -684,6 +719,41 @@ async function openReview(key){
 function alertBox(row,msg){ row.querySelector(".st").innerHTML=`<span class="tag error">${esc(msg)}</span>`; }
 
 fetch("/api/info").then(r=>r.json()).then(j=>$("#foot").textContent=`Relay Engineering Toolkit ${j.version} · runs locally on this computer`);
+
+// ---------- Knowledge ----------
+function kEntry(e){
+  const tbl=e.table&&e.table.length?`<table style="margin-top:6px;max-width:520px"><tr>${e.table[0].map(h=>`<th>${esc(h)}</th>`).join("")}</tr>`+
+    e.table.slice(1).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")+`</table>`:"";
+  return `<div class="card"><h3>${esc(e.title)} <span class="tag info">${esc(e.kind.replace("_"," "))}</span> <span class="tag">${esc(e.topic)}</span>${e.restricted?' <span class="tag warning">internal</span>':""}</h3>
+    <p style="margin:0 0 6px">${esc(e.text)}</p>${tbl}
+    <p class="lead" style="margin:6px 0 0">Source: ${esc(e.cite)}${e.check?` · Checked by: ${esc(e.check)}`:""}</p></div>`;
+}
+async function kRules(){
+  const j=await api("/api/knowledge/rules",{query:$("#kqText").value,topic:$("#kqTopic").value},$("#kqBusy"));
+  const sel=$("#kqTopic"); if(sel.options.length<=1) j.topics.forEach(t=>sel.add(new Option(t,t)));
+  $("#kOut").innerHTML=`<h3 style="margin:16px 0 8px">${j.entries.length} entr${j.entries.length===1?"y":"ies"}${j.share?" (share build: internal entries left out)":""}</h3>`+j.entries.map(kEntry).join("");
+}
+$("#kqGo").onclick=kRules;
+$("#kqText").addEventListener("keydown",e=>{ if(e.key==="Enter") kRules(); });
+$("#kiGo").onclick=async()=>{
+  const f=$("#kiFile").files[0], body={words:$("#kiWords").value};
+  if(f) body.file=await readFile(f); else { body.device_type=$("#kiType").value; body.version=$("#kiVer").value; }
+  const j=await api("/api/knowledge/issues",body,$("#kiBusy"));
+  if(!j.table){ $("#kOut").innerHTML=`<div class="card"><h3>No known-issue table yet</h3><p>Build it once from the PMS Part 1 PDF: <span class="mono">siprotec knowledge build-issues "PMS_SIPROTEC5_Devices_EN.pdf"</span></p></div>`; return; }
+  const rows=j.issues.filter(i=>$("#kiAll").checked||i.status==="affected");
+  $("#kOut").innerHTML=`<div class="card"><h3>${esc(j.device_type)} ${esc(j.version)}: ${j.affected} may apply, ${j.unclear} unclear</h3>
+    <p class="lead" style="margin:0 0 8px">Device type and release only. An issue matters only if its prerequisite holds in this device's settings.</p>
+    <div style="max-height:640px;overflow:auto"><table><tr><th>ID</th><th>Status</th><th>Area</th><th>Issue</th><th>Prerequisite</th><th>Remedy</th></tr>`+
+    rows.map(i=>`<tr><td class="mono">${esc(i.id)}</td><td>${i.status==="affected"?'<span class="tag on">applies</span>':'<span class="tag info">check</span>'}</td><td>${esc(i.area)}</td>
+      <td><b>${esc(i.title)}</b><br><span class="lead">${esc(i.why)}</span></td><td>${esc(i.prerequisite)}</td><td>${esc(i.remedy)}</td></tr>`).join("")+`</table></div></div>`;
+};
+$("#ksGo").onclick=async()=>{
+  const j=await api("/api/knowledge/search",{query:$("#ksText").value},$("#ksBusy"));
+  $("#kOut").innerHTML=`<div class="card"><h3>${j.hits.length} page(s)</h3>`+(j.indexed.length?"":`<p>No index yet: <span class="mono">siprotec manuals index &lt;folder&gt;</span></p>`)+
+    `<table><tr><th>Document</th><th style="text-align:right">Page</th><th>Section</th><th>Snippet</th></tr>`+
+    j.hits.map(h=>`<tr><td>${esc(h.doc)}</td><td class="num">${h.page}</td><td>${esc(h.section)}</td><td>${esc(h.snippet)}</td></tr>`).join("")+`</table></div>`;
+};
+$("#ksText").addEventListener("keydown",e=>{ if(e.key==="Enter") $("#ksGo").click(); });
 </script>
 <script src="/viewer.js"></script>
 </body>

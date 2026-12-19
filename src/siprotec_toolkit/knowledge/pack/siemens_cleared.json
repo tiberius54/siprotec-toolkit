@@ -1,0 +1,29 @@
+{
+ "about": "Knowledge from Siemens documents marked Restricted, cleared for our own use by Matthew's Siemens team (2026-12-18). Leave this file out of anything shared outside our use.",
+ "entries": [
+  {"id": "sv.link_budget", "kind": "rule", "topic": "sv", "title": "SV load at most 55-60 % of a link",
+   "text": "Plan SV streams to use at most 55 to 60 % of a link's bandwidth, leaving room for GOOSE, PTP, MMS and testing.",
+   "source": {"doc": "TG Process Bus Bandwidth and Network Load Calculation", "entry_id": "109974719", "page": 5},
+   "tags": ["bandwidth", "capacity"], "check": "capacity check (planned R3)"},
+  {"id": "sv.stream_load_9_2le", "kind": "limit", "topic": "sv", "title": "9-2 LE stream load",
+   "text": "A 9-2 LE stream at 4.8 kHz (2 ASDUs) is about 6 Mbit/s, so plan at most 10 streams per 100 Mbit/s port. More channels per stream (IEC 61869-9 flexible streams) mean more load and fewer streams per port.",
+   "source": {"doc": "TG Process Bus Bandwidth and Network Load Calculation", "entry_id": "109974719", "page": 5},
+   "tags": ["9-2 LE", "61869-9", "bandwidth"], "check": "capacity check (planned R3)"},
+  {"id": "net.vlan_recommendations", "kind": "rule", "topic": "network", "title": "Process bus VLAN recommendations",
+   "text": "One process bus VLAN per bay or per merging unit; separate GOOSE VLANs for trips and for lower-priority signals; size for worst-case GOOSE bursts; VLAN priority 4 for SV and trip GOOSE. PTP needs no VLAN: SIPROTEC 5 sends PTP untagged and ignores tags on received PTP.",
+   "source": {"doc": "TG Process Bus Bandwidth and Network Load Calculation", "entry_id": "109974719", "page": 8},
+   "tags": ["VLAN", "priority", "PTP"], "check": "siprotec capture"},
+  {"id": "mms.clients", "kind": "limit", "topic": "mms", "title": "MMS clients per Ethernet card",
+   "text": "SIPROTEC 5 serves six MMS clients on each network card (SIPROTEC 4: six in total). Check the client count before adding a toolkit or test client.",
+   "source": {"doc": "TG IEC 61850 Buffered and Unbuffered Reporting", "entry_id": "109814105", "page": 11},
+   "tags": ["MMS", "clients", "reporting"], "check": "MMS live tab"},
+  {"id": "mms.rcb_instances", "kind": "limit", "topic": "mms", "title": "Instances per report control block",
+   "text": "SIPROTEC 5 supports up to 6 instances of each instantiable report control block.",
+   "source": {"doc": "TG IEC 61850 Buffered and Unbuffered Reporting", "entry_id": "109814105", "page": 17},
+   "tags": ["RCB", "reporting"]},
+  {"id": "mms.brcb_takeover", "kind": "rule", "topic": "mms", "title": "Taking over a buffered report purges its buffer",
+   "text": "A client that connects to a buffered report already used by another client purges the buffered events. Assign static reports per client, and never let a troubleshooting client enable or reserve report control blocks on a live station (the toolkit's MMS client only reads RCB values).",
+   "source": {"doc": "TG IEC 61850 Buffered and Unbuffered Reporting", "entry_id": "109814105", "page": 4},
+   "tags": ["BRCB", "reporting", "SCADA"], "check": "mms pdu.assert_read_only"}
+ ]
+}
