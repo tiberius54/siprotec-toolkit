@@ -753,6 +753,43 @@ def api_review_save(roots: dict[str, Path | None], body: dict) -> dict:
     return {"saved": n, "reviewed": len(review)}
 
 
+def api_knowledge_rules(ws: Workspace, body: dict) -> dict:
+    from siprotec_toolkit.knowledge import pack
+
+    entries = pack.find(body.get("query", ""), topic=body.get("topic", ""), kind=body.get("kind", ""))
+    return {"share": pack.share_mode(), "topics": sorted({e.topic for e in pack.load()}),
+            "entries": [pack.as_dict(e) for e in entries]}
+
+
+def api_knowledge_issues(ws: Workspace, body: dict) -> dict:
+    from siprotec_toolkit.knowledge import known_issues as ki
+
+    if body.get("file"):
+        from siprotec_toolkit.formats import teax_model
+        dev = teax_model.load(ws.save(body["file"], "knowledge"))
+        device_type, version = dev.device_type, dev.app_version
+    else:
+        device_type, version = body.get("device_type", "").strip(), body.get("version", "").strip()
+    if not device_type or not version:
+        raise ValueError("Give a device type and version, or a TEA-X export.")
+    issues = ki.load()
+    if not issues:
+        return {"device_type": device_type, "version": version, "table": False, "issues": []}
+    hits = ki.match(device_type, version, issues, body.get("words", ""))
+    return {"device_type": device_type, "version": version, "table": True,
+            "affected": sum(h.status == "affected" for h in hits),
+            "unclear": sum(h.status == "check" for h in hits),
+            "issues": [{**asdict(h.issue), "status": h.status, "why": h.why} for h in hits[:400]]}
+
+
+def api_knowledge_search(ws: Workspace, body: dict) -> dict:
+    from siprotec_toolkit.knowledge import manuals
+
+    db = manuals.default_db()
+    hits = manuals.search_any(body.get("query", ""), db, limit=int(body.get("limit", 10)), doc=body.get("doc", ""))
+    return {"indexed": [d for d, _ in manuals.documents(db)], "hits": [asdict(h) for h in hits]}
+
+
 ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer,
           "/api/viewer/spectrum": api_viewer_spectrum, "/api/viewer/teax": api_viewer_teax,
           "/api/viewer/diff87t": api_viewer_diff87t, "/api/viewer/dz5": api_viewer_dz5,
@@ -763,7 +800,9 @@ ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer,
           "/api/dz5/record": api_dz5_record, "/api/dz5/station": api_dz5_station,
           "/api/capture": api_capture, "/api/mms/survey": api_mms_survey, "/api/mms/open": api_mms_open,
           "/api/mms/compare": api_mms_compare, "/api/mms/names": api_mms_names,
-          "/api/mms/download": api_mms_download}
+          "/api/mms/download": api_mms_download,
+          "/api/knowledge/rules": api_knowledge_rules, "/api/knowledge/issues": api_knowledge_issues,
+          "/api/knowledge/search": api_knowledge_search}
 
 
 def make_handler(ws: Workspace, sessions_root: Path, guides_root: Path | None = None):

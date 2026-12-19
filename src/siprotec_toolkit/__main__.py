@@ -23,6 +23,13 @@
   mms --open survey.json --scd station.scd    compare a saved survey offline
   manuals index <folder> [--db manuals.db]    index the manual PDFs page by page
   manuals search <words> [--db manuals.db]    pages that mention all the words
+  knowledge build-issues <PMS.pdf|.txt> [...] [--table data/knowledge/known_issues.json]
+                              parse the Siemens PMS known-issue list into a local table (git-ignored)
+  knowledge issues <file.teax | device-type version> [words] [--all]
+                              known issues that may apply to a device (check each prerequisite)
+  knowledge rules [words] [--topic T] [--share]   rules, limits and procedures with their source
+  knowledge export <out.json> [--internal]        write the pack; share copy by default
+  knowledge share-check <folder>                  what must not leave our own use
   setup-ai --client <claude-code|claude-desktop|codex|gemini|vscode|cursor|lmstudio|other> [--write]
                               connect an AI client to the toolkit's MCP server (and copy the workflow skills)
 """
@@ -169,6 +176,70 @@ def cmd_manuals(argv: list[str]) -> None:
     else:
         for h in manuals.search_any(" ".join(argv[1:]), db, limit=10):
             print(f"  {h.doc}, p. {h.page}  {h.section}\n      {h.snippet}")
+
+
+def cmd_knowledge(argv: list[str]) -> int:
+    from siprotec_toolkit.knowledge import known_issues as ki
+    from siprotec_toolkit.knowledge import pack
+
+    sub, rest = argv[0], argv[1:]
+    if sub == "build-issues":
+        table = _opt(rest, "--table", str(ki.DEFAULT_TABLE))
+        issues = ki.build(rest, table)
+        print(f"{len(issues)} known issue(s) -> {table}")
+        return 0
+    if sub == "issues":
+        show_all = "--all" in rest
+        rest = [a for a in rest if a != "--all"]
+        table = _opt(rest, "--table", "")
+        if rest and rest[0].lower().endswith((".teax", ".tea-x")):
+            from siprotec_toolkit.formats import teax_model
+            dev = teax_model.load(rest[0])
+            device_type, version = dev.device_type, dev.app_version
+            words = rest[1:]
+        elif len(rest) >= 2:
+            device_type, version, words = rest[0], rest[1], rest[2:]
+        else:
+            print("usage: knowledge issues <file.teax | device-type version> [words] [--all]")
+            return 2
+        issues = ki.load(table or None)
+        if not issues:
+            print("no known-issue table yet: run  siprotec knowledge build-issues <PMS Part 1 PDF>")
+            return 1
+        hits = ki.match(device_type, version, issues, " ".join(words))
+        shown = hits if show_all else [h for h in hits if h.status == "affected"]
+        print(f"{device_type} {version}: {sum(h.status == 'affected' for h in hits)} affected, "
+              f"{sum(h.status == 'check' for h in hits)} to check by hand (device or release not clear)")
+        for h in shown:
+            i = h.issue
+            print(f"\n  [{h.status}] {i.id}  {i.area}: {i.title}")
+            if i.prerequisite:
+                print(f"      prerequisite: {i.prerequisite}")
+            print(f"      {h.why}" + (f"; remedy: {i.remedy}" if i.remedy else ""))
+        return 0
+    if sub == "rules":
+        topic = _opt(rest, "--topic", "")
+        share = True if "--share" in rest else None
+        words = " ".join(a for a in rest if a != "--share")
+        for e in pack.find(words, topic=topic, share=share):
+            print(f"\n  {e.id}  [{e.kind}, {e.topic}] {e.title}\n      {e.text}\n      source: {e.cite()}")
+            for row in e.table:
+                print("        " + " | ".join(row))
+        return 0
+    if sub == "export" and rest:
+        internal = "--internal" in rest
+        out = [a for a in rest if a != "--internal"][0]
+        n = pack.export(out, share=not internal)
+        print(f"{n} entr{'y' if n == 1 else 'ies'} -> {out}" + ("" if internal else " (share copy, no restricted entries)"))
+        return 0
+    if sub == "share-check" and rest:
+        problems = pack.share_check(rest[0])
+        for p in problems:
+            print("  " + p)
+        print("clean: nothing internal found" if not problems else f"{len(problems)} item(s) must be removed before sharing")
+        return 1 if problems else 0
+    print(__doc__)
+    return 2
 
 
 def cmd_station_diff(a: str, b: str, renames: list[str] | None = None) -> int:
@@ -338,6 +409,8 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["derive"] and len(argv) >= 3:
         cmd_derive(argv[1:])
         return 0
+    if argv[:1] == ["knowledge"] and len(argv) >= 2:
+        return cmd_knowledge(argv[1:])
     if argv[:1] == ["manuals"] and len(argv) >= 3 and argv[1] in ("index", "search"):
         cmd_manuals(argv[1:])
         return 0

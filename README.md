@@ -154,6 +154,35 @@ Add `--baseline blank.teax` (an export of a blank device with the same product
 code and application template) so that only settings changed from the
 defaults become steps. MCP tools: `derive_guide`, `search_manuals`.
 
+## Knowledge pack
+
+Rules, limits, code tables and test procedures, each written in our own words
+with its source (document, Siemens entry ID, page). Checks, the web UI
+(Knowledge tab) and AI tools (`knowledge_rules`, `known_issues`) show the entry
+and its source, never the document.
+
+    siprotec knowledge rules test mode
+    siprotec knowledge rules --topic mms
+
+Known Siemens firmware issues: parse the PMS Part 1 PDF once into
+`data/knowledge/known_issues.json` (git-ignored), then check a device. A hit
+means the device type and release match; check its prerequisite against the
+settings before calling it a cause.
+
+    siprotec knowledge build-issues "C:\path\to\Resources\PMS_SIPROTEC5_Devices_EN.pdf"
+    siprotec knowledge issues data\teax\device.teax differential
+    siprotec knowledge issues 7UT85 V09.30.01
+
+Index the Resources folder next to the manuals for full-text search:
+`siprotec manuals index "C:\path\to\Resources"`.
+
+**Sharing.** `knowledge/pack/siemens_cleared.json` holds knowledge from Siemens
+documents marked Restricted, cleared for our own use only. Anything handed
+outside that use (for example ASU or Google training) leaves it out: run with
+`SIPROTEC_SHARE_BUILD=1`, write a share copy with `siprotec knowledge export
+share.json`, and run `siprotec knowledge share-check <folder>` on what you
+hand over.
+
 ## Use with any AI
 
 The toolkit works the same from Claude, OpenAI Codex, Gemini CLI, GitHub Copilot in VS Code, Cursor,
