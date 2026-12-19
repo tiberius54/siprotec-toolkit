@@ -185,6 +185,19 @@ def build(sources: list[str | Path], table: str | Path = DEFAULT_TABLE) -> list[
     return out
 
 
+def find_pms(start: Path | None = None) -> list[Path]:
+    """PMS Part 1 PDF in a Resources folder next to or above the working directory (Part 2 has no issue list)."""
+    start = start or Path.cwd()
+    for base in (start, *start.parents):
+        for folder in (base / "Resources", base / "data" / "Resources", base / "data" / "resources"):
+            if folder.is_dir():
+                found = [p for p in sorted(folder.glob("PMS*SIPROTEC5*Devices*.pdf"))
+                         if not re.search(r"_2\.pdf$|part ?2", p.name, re.I)]
+                if found:
+                    return found[:1]
+    return []
+
+
 def default_table() -> Path:
     env = os.environ.get("SIPROTEC_KNOWN_ISSUES")
     if env:

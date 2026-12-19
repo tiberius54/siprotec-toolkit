@@ -23,7 +23,7 @@
   mms --open survey.json --scd station.scd    compare a saved survey offline
   manuals index <folder> [--db manuals.db]    index the manual PDFs page by page
   manuals search <words> [--db manuals.db]    pages that mention all the words
-  knowledge build-issues <PMS.pdf|.txt> [...] [--table data/knowledge/known_issues.json]
+  knowledge build-issues [PMS.pdf|.txt ...] [--table data/knowledge/known_issues.json]
                               parse the Siemens PMS known-issue list into a local table (git-ignored)
   knowledge issues <file.teax | device-type version> [words] [--all]
                               known issues that may apply to a device (check each prerequisite)
@@ -185,7 +185,17 @@ def cmd_knowledge(argv: list[str]) -> int:
     sub, rest = argv[0], argv[1:]
     if sub == "build-issues":
         table = _opt(rest, "--table", str(ki.DEFAULT_TABLE))
+        if not rest:
+            rest = [str(p) for p in ki.find_pms()]
+            if not rest:
+                print("no PMS PDF given and none found in a Resources folder; run:\n"
+                      "  siprotec knowledge build-issues <path to PMS_SIPROTEC5_Devices_EN.pdf>")
+                return 2
+            print(f"using {rest[0]}")
         issues = ki.build(rest, table)
+        if not issues:
+            print(f"0 issues parsed from {', '.join(rest)}: is this the PMS Part 1 PDF?")
+            return 1
         print(f"{len(issues)} known issue(s) -> {table}")
         return 0
     if sub == "issues":

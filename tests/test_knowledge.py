@@ -156,3 +156,13 @@ def test_web_routes(tmp_path, monkeypatch):
         assert web.api_knowledge_search(ws, {"query": "test"}) == {"indexed": [], "hits": []}
     finally:
         ws.close()
+
+
+def test_find_pms(tmp_path):
+    res = tmp_path / "Resources"
+    (tmp_path / "repo").mkdir()
+    res.mkdir()
+    (res / "PMS_SIPROTEC5_Devices_EN_2.pdf").write_bytes(b"")
+    assert ki.find_pms(tmp_path / "repo") == []
+    (res / "PMS_SIPROTEC5_Devices_EN.pdf").write_bytes(b"")
+    assert ki.find_pms(tmp_path / "repo") == [res / "PMS_SIPROTEC5_Devices_EN.pdf"]
