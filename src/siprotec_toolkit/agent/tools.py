@@ -313,6 +313,55 @@ def dz5_station(archive_path: str, station_file: str) -> dict:
         return check_scl(str(p))
 
 
+# ---- SIPROTEC Tools retrieves -------------------------------------------------------
+
+def _retrieves(path: str, device: str, workdir: str):
+    from siprotec_toolkit.core import retrieve as rt
+
+    want = device.lower()
+    found = [r for r in rt.scan(path or rt.default_folder(), Path(workdir)) if want in f"{r.name} {r.serial}".lower()]
+    if not found:
+        raise ValueError(f"no device matching {device!r}")
+    return found
+
+
+@tool("read", "What SIPROTEC Tools retrieved", ("retrieves", "records"))
+def retrieve_inventory(path: str = "", device: str = "") -> dict:
+    """Devices in a SIPROTEC Tools download folder (or a zip of one): identity, addresses, TCF integrity, modules,
+    logs, fault list, records (.cfg paths for the record tools; not available from a zip), findings, and what
+    changed between retrieves of the same relay. path empty = Downloads/SIPROTEC Tools. device filters by name or
+    serial. Settings are not readable from a TCF: they need a TEA-X export."""
+    from siprotec_toolkit.core import retrieve as rt
+
+    with tempfile.TemporaryDirectory() as tmp:
+        found = _retrieves(path, device, tmp)
+        devices = [rt.summary(r) for r in found]
+        if path.lower().strip('"').endswith(".zip"):
+            for d in devices:  # unpacked copies are gone after this call
+                d["records"] = [Path(p).name for p in d["records"]]
+                d["pq_files"] = [Path(p).name for p in d["pq_files"]]
+                d["diagnostics"], d["folder"] = "", ""
+        history = [{**h, "steps": [{**s, "from": str(s["from"] or ""), "to": str(s["to"] or "")} for s in h["steps"]]}
+                   for h in rt.history(found)]
+    return _clean({"devices": devices, "history": history})
+
+
+@tool("read", "Search retrieved device logs", ("retrieves",))
+def retrieve_log(path: str, device: str, words: str = "", log: str = "", limit: int = 100) -> dict:
+    """Events from the device logs of a SIPROTEC Tools retrieve that contain every word, newest first within each
+    log. log is an exact log name from retrieve_inventory, for example "Operational log". When several retrieves
+    match, the newest one with logs is used."""
+    from siprotec_toolkit.core import retrieve as rt
+
+    with tempfile.TemporaryDirectory() as tmp:
+        found = [r for r in _retrieves(path, device, tmp) if r.logs]
+        if not found:
+            raise ValueError("no device logs in this retrieve")
+        r = found[-1]
+        return _clean({"device": r.name, "serial": r.serial, "retrieved": str(r.time or ""),
+                       **rt.log_events(r, log, words, min(limit, MAX_LIST))})
+
+
 # ---- settings (TEA-X) ----------------------------------------------------------------
 
 @tool("read", "Compare two TEA-X exports", ("settings",))
@@ -580,6 +629,9 @@ WEB_ROUTE_TOOLS: dict[str, str | None] = {
     "/api/viewer/export": "export_record_window", "/api/history": "record_history", "/api/diff": "diff_teax",
     "/api/find": "find_settings", "/api/edit": "edit_teax_copy", "/api/scl": "check_scl",
     "/api/dz5/open": "dz5_inventory", "/api/dz5/record": "analyze_dz5_record", "/api/dz5/station": "dz5_station",
+    "/api/retrieve/open": "retrieve_inventory", "/api/retrieve/log": "retrieve_log",
+    "/api/viewer/retrieve": "analyze_record",
+    "/api/retrieve/save": None,  # copying the folders into data/ is the engineer's choice (page or CLI --save)
     "/api/capture": "analyze_capture", "/api/mms/survey": "mms_survey", "/api/mms/open": "compare_mms_survey",
     "/api/mms/compare": "compare_mms_survey",
     "/api/knowledge/rules": "knowledge_rules", "/api/knowledge/issues": "known_issues",

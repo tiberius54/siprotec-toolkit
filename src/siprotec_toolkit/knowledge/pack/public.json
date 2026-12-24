@@ -174,7 +174,7 @@
    "source": {"doc": "SIPROTEC Tools deck (V2.60)", "page": 19, "section": "Landing page"},
    "tags": ["SIPROTEC Tools", "read-only", "TCF"]},
   {"id": "tools.retrieve_layout", "kind": "fact", "topic": "tools", "title": "Folder layout of a SIPROTEC Tools retrieve",
-   "text": "One session folder per tool start in %USERPROFILE%\\Downloads (local timestamp), one subfolder per device named with device name and IP. Per device: TCF configuration (signed or unsigned), COMFEDE logs (IEEE C37.239) as HTML and XML in local language and English, hardware info JSON, Records folder with COMTRADE 2013 files named by trigger time and PQ data (SIP_TR/SIP_CR, for SIGRA), and a diagnostics log for Customer Care. Up to 50 devices in parallel.",
+   "text": "One session folder per tool start in %USERPROFILE%\\Downloads (local timestamp; real V2.60 downloads sit in Downloads\\SIPROTEC Tools\\<time>_Devicedata), one subfolder per device named with device name and IP. Per device: TCF configuration (signed or unsigned), COMFEDE logs (IEEE C37.239) as HTML and XML in local language and English, hardware info JSON, Records folder with COMTRADE 2013 files named by trigger time and PQ data (SIP_TR/SIP_CR, for SIGRA), and a diagnostics log for Customer Care. Up to 50 devices in parallel.",
    "source": {"doc": "SIPROTEC Tools deck (V2.60)", "page": 45, "section": "Collected files"},
    "tags": ["SIPROTEC Tools", "COMFEDE", "COMTRADE", "TCF"]},
   {"id": "tools.webui_access", "kind": "fact", "topic": "tools", "title": "Device Web UI address",

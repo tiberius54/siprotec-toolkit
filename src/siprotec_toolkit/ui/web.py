@@ -38,6 +38,7 @@ from siprotec_toolkit.core import fault_summary as fsum
 from siprotec_toolkit.core import history as hist
 from siprotec_toolkit.core import overlay as ov
 from siprotec_toolkit.core import record_health as rh
+from siprotec_toolkit.core import retrieve as rt
 from siprotec_toolkit.core import scl_checks as sc
 from siprotec_toolkit.core import settings_diff as sd
 from siprotec_toolkit.formats import comtrade, dz5, scl, teax
@@ -77,6 +78,7 @@ class Workspace:
     def __init__(self) -> None:
         self.dir = Path(tempfile.mkdtemp(prefix="siprotec-ui-"))
         self.archives: dict[str, Path] = {}  # opened .dz5 files, read in place, never written
+        self.retrieves: dict[str, list[rt.Retrieve]] = {}  # SIPROTEC Tools folders, read in place
         self.records: dict[str, comtrade.Record] = {}  # viewer records by id
         self.teax: dict[str, object] = {}  # TEA-X loaded for a viewer record, by record id
         self.mms: dict[str, dict] = {}  # MMS surveys by id: snapshot and trace
@@ -563,6 +565,64 @@ def api_dz5_station(ws: Workspace, body: dict) -> dict:
     return _scl_view(out)
 
 
+# ---------- SIPROTEC Tools retrieve folders, read only ----------
+
+def _retrieved(ws: Workspace, body: dict) -> list[rt.Retrieve]:
+    if str(body.get("id")) not in ws.retrieves:
+        raise ValueError("open the folder again")
+    return ws.retrieves[str(body["id"])]
+
+
+def _device(ws: Workspace, body: dict) -> rt.Retrieve:
+    found, k = _retrieved(ws, body), int(body["device"])
+    if not 0 <= k < len(found):
+        raise ValueError("no such device")
+    return found[k]
+
+
+def _issue_count(r: rt.Retrieve, issues: list) -> int | None:
+    from siprotec_toolkit.knowledge import known_issues as ki
+
+    if not issues or not r.device_type or ki.parse_version(r.firmware) is None:
+        return None
+    return sum(h.status == "affected" for h in ki.match(r.device_type, r.firmware, issues))
+
+
+def api_retrieve_open(ws: Workspace, body: dict) -> dict:
+    """Open a folder (or zip) that SIPROTEC Tools wrote, by its path on this computer."""
+    from siprotec_toolkit.knowledge import known_issues as ki
+
+    path = str(body.get("path") or "").strip() or str(rt.default_folder())
+    rid = str(len(ws.retrieves))
+    found = rt.scan(path, ws.dir / f"retrieve{rid}")
+    ws.retrieves[rid] = found
+    issues = ki.load()
+    return _clean({"id": rid, "path": path, "copy_root": str(rt.DEFAULT_COPY_ROOT.resolve()),
+                   "devices": [{**rt.summary(r), "known_issues": _issue_count(r, issues)} for r in found],
+                   "history": [{**h, "steps": [{**s, "from": str(s["from"] or ""), "to": str(s["to"] or "")}
+                                               for s in h["steps"]]} for h in rt.history(found)]})
+
+
+def api_retrieve_log(ws: Workspace, body: dict) -> dict:
+    return rt.log_events(_device(ws, body), str(body.get("log") or ""), str(body.get("words") or ""))
+
+
+def api_retrieve_save(ws: Workspace, body: dict) -> dict:
+    """Copy the opened device folders into the toolkit's git-ignored data folder."""
+    new, there = rt.save_copy(_retrieved(ws, body), rt.DEFAULT_COPY_ROOT)
+    return {"copied": len(new), "already_there": len(there), "folder": str(rt.DEFAULT_COPY_ROOT.resolve())}
+
+
+def api_viewer_retrieve(ws: Workspace, body: dict) -> dict:
+    """Open one retrieved COMTRADE record in the viewer."""
+    r, k = _device(ws, body), int(body["record"])
+    if not 0 <= k < len(r.records):
+        raise ValueError("no such record")
+    out = _viewer_payload(ws, comtrade.load(r.records[k]), _new_id(ws, "rtv"))
+    out["name"] = f"{r.name} {r.records[k].stem}"
+    return out
+
+
 # ---------- Network capture (pcap/pcapng), read only ----------
 
 def api_capture(ws: Workspace, body: dict) -> dict:
@@ -806,6 +866,8 @@ ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer,
           "/api/viewer/export": api_viewer_export, "/api/history": api_history, "/api/diff": api_diff, "/api/find": api_find,
           "/api/edit": api_edit, "/api/scl": api_scl, "/api/dz5/open": api_dz5_open,
           "/api/dz5/record": api_dz5_record, "/api/dz5/station": api_dz5_station,
+          "/api/retrieve/open": api_retrieve_open, "/api/retrieve/log": api_retrieve_log,
+          "/api/retrieve/save": api_retrieve_save, "/api/viewer/retrieve": api_viewer_retrieve,
           "/api/capture": api_capture, "/api/mms/survey": api_mms_survey, "/api/mms/open": api_mms_open,
           "/api/mms/compare": api_mms_compare, "/api/mms/names": api_mms_names,
           "/api/mms/download": api_mms_download,
