@@ -19,6 +19,8 @@ header h1{font-size:18px;font-weight:600;margin:0;letter-spacing:.2px}
 header h1 span{color:var(--petrol)}
 nav{display:flex;gap:4px;height:100%}
 nav button{background:none;border:0;color:#c8c9d3;font:inherit;font-size:13px;white-space:nowrap;padding:0 10px;cursor:pointer;border-bottom:3px solid transparent}
+nav{min-width:0;overflow-x:auto;scrollbar-width:none}
+@media (max-width:1480px){header{gap:12px;padding:0 16px}nav{gap:0}nav button{padding:0 7px;font-size:12.5px}}
 nav button:hover{color:#fff}
 nav button.on{color:#fff;border-bottom-color:var(--petrol)}
 .safety{margin-left:auto;font-size:12px;white-space:nowrap;color:#9fe0e0;border:1px solid #2b6c74;padding:4px 10px;border-radius:2px}
@@ -116,6 +118,7 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
     <button data-tab="records" class="on">Fault records</button>
     <button data-tab="viewer">Fault viewer</button>
     <button data-tab="archive">Project archive</button>
+    <button data-tab="retrieve">Device downloads</button>
     <button data-tab="settings">Settings</button>
     <button data-tab="edit">Edit a copy</button>
     <button data-tab="station">IEC 61850</button>
@@ -180,6 +183,18 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
   </div>
   <div id="dzOut"></div>
   <div id="dzDetail"></div>
+</section>
+
+<!-- SIPROTEC Tools retrieves -->
+<section id="retrieve">
+  <h2>SIPROTEC Tools downloads</h2>
+  <p class="lead">Open what SIPROTEC Tools collected with "Retrieve configuration and logs": one session, a folder of sessions, one device, or a zip. Files are only read. Settings are not readable from a TCF: import it into a DIGSI project copy and use a TEA-X export on the Settings tab.</p>
+  <div class="card"><div class="row">
+    <label class="f">Folder or zip on this computer (empty: Downloads\SIPROTEC Tools)<input type="text" id="rtPath" placeholder="C:\Users\...\Downloads\SIPROTEC Tools"></label>
+    <button class="btn" id="rtOpen">Open</button><span class="busy" id="rtBusy">Reading…</span>
+  </div></div>
+  <div id="rtOut"></div>
+  <div id="rtDetail"></div>
 </section>
 
 <!-- Settings -->
@@ -524,6 +539,51 @@ $("#dzOut").addEventListener("click", async e=>{
   else { const j=await api("/api/dz5/station",{id:dz.id,scd},$("#dzBusy")); host.innerHTML=`<h2 style="margin-top:8px">${esc(scd)}</h2><div></div>`; renderStation(j, host.lastElementChild); }
   host.scrollIntoView({behavior:"smooth"});
 });
+
+// ---------- SIPROTEC Tools downloads ----------
+let rtv=null, rtDev=0;
+$("#rtOpen").onclick=async()=>{ rtv=await api("/api/retrieve/open",{path:$("#rtPath").value},$("#rtBusy")); $("#rtDetail").innerHTML="";
+  const worst=d=>["error","warning"].map(s=>[s,d.findings.filter(f=>f.severity===s).length]).filter(x=>x[1]).map(([s,n])=>`<span class="tag ${s}">${n} ${s}${n>1?"s":""}</span>`).join(" ")||'<span class="tag ok">ok</span>';
+  let html=`<div class="card"><h3>${rtv.devices.length} device download${rtv.devices.length===1?"":"s"}</h3><div style="overflow-x:auto"><table><tr><th>Retrieved</th><th>Device</th><th>Type</th><th>Serial</th><th>Version</th><th style="text-align:right">Faults</th><th style="text-align:right">Records</th><th>Checks</th><th></th></tr>`+
+    rtv.devices.map((d,i)=>`<tr><td class="mono">${esc(d.time)}</td><td>${esc(d.name)}</td><td>${esc(d.device_type||"–")}</td><td class="mono">${esc(d.serial||"–")}</td><td>${esc(d.firmware||"–")}</td><td class="num">${d.logs.length?d.faults.length:"–"}</td><td class="num">${d.records.length}</td><td>${worst(d)}</td><td><a href="#" data-rtdev="${i}">Details</a></td></tr>`).join("")+
+    `</table></div><div style="margin-top:12px"><button class="btn ghost" id="rtSave">Keep a copy in the toolkit</button> <span class="note" id="rtSaved">Copies to ${esc(rtv.copy_root)}. The originals stay where they are.</span></div></div>`;
+  if (rtv.history.length) html+=`<div class="card"><h3>Same relay, downloaded more than once</h3>`+rtv.history.map(h=>`<p style="margin:0 0 6px"><b>${h.names.map(esc).join(" / ")}</b> <span class="mono">${esc(h.serial)}</span></p>`+
+    h.steps.map(st=>`<p class="note">${esc(st.from)} to ${esc(st.to)}</p>`+(st.changes.length?`<table style="margin-bottom:14px"><tr><th>What changed</th><th>Before</th><th>After</th></tr>${st.changes.map(c=>`<tr><td>${esc(c.what)}</td><td class="mono">${esc(c.before)}</td><td class="mono">${esc(c.after)}</td></tr>`).join("")}</table>`
+      :`<p class="empty">${st.comparable?"No change found.":"Can't compare: a configuration is missing."}</p>`)).join("")).join("")+
+    `<p class="note">Compared by names, versions, addresses and checksums. To see which settings changed, compare TEA-X exports on the Settings tab.</p></div>`;
+  $("#rtOut").innerHTML=html;
+  $("#rtSave").onclick=async()=>{ const j=await api("/api/retrieve/save",{id:rtv.id}); $("#rtSaved").textContent=`${j.copied} copied, ${j.already_there} already there: ${j.folder}`; };
+};
+$("#rtPath").addEventListener("keydown",e=>{ if(e.key==="Enter") $("#rtOpen").click(); });
+function showDownload(i){
+  rtDev=i; const d=rtv.devices[i];
+  const list=a=>a.length?a.map(esc).join("<br>"):"–";
+  let html=`<h2 style="margin-top:8px">${esc(d.name)}</h2><p class="lead mono">${esc(d.folder)}</p>
+  <div class="card"><h3>Device</h3><div class="kv">
+    <div><b>Type and serial</b>${esc(d.device_type||"–")} · ${esc(d.serial||"unknown")}</div>
+    <div><b>Product code</b><span class="mono" style="overflow-wrap:anywhere">${esc(d.product_code||"unknown")}</span></div>
+    <div><b>Configuration / communication</b>${esc(d.firmware||"–")} / ${esc(d.communication_version||"–")}</div>
+    <div><b>Function points used</b>${esc(d.function_points||"–")}</div>
+    ${d.interfaces.map(n=>`<div><b>${esc(n.name)}</b><span class="mono">${esc(n.ip)}</span></div>`).join("")}
+    ${d.known_issues===null?"":`<div><b>Siemens known issues for this version</b>${d.known_issues} (see Knowledge tab)</div>`}</div></div>
+  <div class="card"><h3>Checks</h3>${d.findings.length?`<table>${d.findings.map(f=>`<tr><td style="width:90px">${sevTag(f.severity)}</td><td>${esc(f.detail)}</td></tr>`).join("")}</table>`:'<span class="tag ok">no problems found</span>'}
+    ${d.configuration?`<p class="note">TCF: ${d.configuration.intact?"every file matches the manifest's SHA-256.":"damaged, see above."}${d.configuration.unlisted.length?" Not in the manifest: "+d.configuration.unlisted.map(esc).join(", "):""}</p>`:""}</div>`;
+  if (d.faults.length) html+=`<div class="card"><h3>Fault log</h3><table><tr><th>No.</th><th>Device time</th><th>Picked up</th><th>Operated</th><th>Trip command</th></tr>${[...d.faults].reverse().map(f=>`<tr><td class="num">${esc(f.entry)}</td><td class="mono">${esc(f.time)}</td><td>${list(f.picked_up)}</td><td>${list(f.operated)}</td><td>${list(f.tripped)}</td></tr>`).join("")}</table></div>`;
+  html+=`<div class="card"><h3>Fault records</h3>${d.records.length?`<table>${d.records.map((p,k)=>`<tr><td class="mono">${esc(p.split(/[\\/]/).pop())}</td><td><a href="#" data-rtrec="${k}">Open in viewer</a></td></tr>`).join("")}</table>`:'<span class="empty">No COMTRADE records in this download.</span>'}
+    ${d.pq_files.length?`<p class="note">${d.pq_files.length} power-quality file(s): open in SIGRA.</p>`:""}</div>`;
+  if (d.modules.length) html+=`<div class="card"><h3>Modules</h3><table><tr><th>Slot</th><th>Module</th><th>Serial</th><th>Order number</th><th>FPGA</th><th>Version</th></tr>${d.modules.map(m=>`<tr><td>${esc(m.slot)}</td><td>${esc(m.type)}</td><td class="mono">${esc(m.serial)}</td><td class="mono">${esc(m.order)}</td><td>${esc(m.fpga)}</td><td>${esc(m.version)}</td></tr>`).join("")}</table></div>`;
+  if (d.logs.length) html+=`<div class="card"><h3>Device logs</h3><div class="row"><label class="f">Log<select id="rtLog"><option value="">All logs</option>${d.logs.map(g=>`<option value="${esc(g.name)}">${esc(g.name)} (${g.entries})</option>`).join("")}</select></label>
+    <label class="f">Contains<input type="text" id="rtWords" placeholder="e.g. trip, goose, settings"></label><button class="btn" id="rtFind">Show</button></div><div id="rtEvents" style="margin-top:12px"></div></div>`;
+  const host=$("#rtDetail"); host.innerHTML=html;
+  if (d.logs.length){ $("#rtFind").onclick=showLog; $("#rtLog").onchange=showLog; $("#rtWords").addEventListener("keydown",e=>{ if(e.key==="Enter") showLog(); }); showLog(); }
+  host.scrollIntoView({behavior:"smooth"});
+}
+async function showLog(){
+  const all=!$("#rtLog").value, j=await api("/api/retrieve/log",{id:rtv.id,device:rtDev,log:$("#rtLog").value,words:$("#rtWords").value});
+  $("#rtEvents").innerHTML=j.total?`<p class="note">${j.total} event(s)${j.total>j.events.length?`, first ${j.events.length} shown`:""}. Newest first by entry number${all?" within each log":""}.</p><div style="max-height:420px;overflow:auto"><table><tr>${all?"<th>Log</th>":""}<th>No.</th><th>Device time</th><th>Signal</th><th>Value</th></tr>${j.events.map(e=>`<tr>${all?`<td>${esc(e.log)}</td>`:""}<td class="num">${esc(e.entry)}</td><td class="mono" style="white-space:nowrap">${esc(e.time)}</td><td>${esc(e.signal)}</td><td>${esc(e.value)}${/^(invalid|questionable)/i.test(e.quality)?` <span class="tag warning">${esc(e.quality)}</span>`:""}</td></tr>`).join("")}</table></div>`:'<span class="empty">No matching events.</span>';
+}
+$("#rtOut").addEventListener("click",e=>{ const i=e.target.dataset.rtdev; if(i===undefined) return; e.preventDefault(); showDownload(+i); });
+$("#rtDetail").addEventListener("click",e=>{ const k=e.target.dataset.rtrec; if(k===undefined) return; e.preventDefault(); $('[data-tab=viewer]').click(); window.viewerOpen("/api/viewer/retrieve",{id:rtv.id,device:rtDev,record:+k}); });
 
 // ---------- Network capture ----------
 const n0 = v => v===null||v===undefined ? "–" : Number(v).toLocaleString(undefined,{maximumFractionDigits:0});

@@ -48,7 +48,8 @@ calculated channels, record history, one-click fault report (HTML that prints to
 PDF, optional name hiding), CSV/COMTRADE export of the window on screen, saved
 views per channel layout), project archive
 (open a DIGSI .dz5 by path: devices, DIGSI history, fault records, IEC 61850
-station, all read without DIGSI), settings (compare,
+station, all read without DIGSI), device downloads (what SIPROTEC Tools
+retrieved), settings (compare,
 find), edit a copy (writes a new TEA-X, verified by diff), IEC 61850 station
 check, network capture analysis, live MMS check (read-only), and recorded
 training guides. Run it from the repo folder so the
@@ -64,6 +65,24 @@ siprotec scl "IEC station 1.scd"                  # GOOSE/SV, subscriptions, che
 siprotec dz5 project.dz5                          # what a DIGSI archive holds
 siprotec dz5 project.dz5 --record 123             # analyse a record straight from the archive
 ```
+
+### SIPROTEC Tools downloads
+
+```
+siprotec retrieve                                 # everything in Downloads\SIPROTEC Tools
+siprotec retrieve "C:\path\to\session" --device PR01 --log "trip"
+siprotec retrieve --save                          # also copy the folders into data\retrieves
+```
+
+Reads what "Retrieve configuration and logs" collected, from a session, a folder
+of sessions, one device or a zip: identity, versions, IP addresses, modules,
+device logs (COMFEDE), fault list and COMTRADE records. It checks the TCF
+against its own SHA-256 list, the device clock, missing logs or records and
+communication supervision errors, and compares retrieves of the same relay
+(matched by serial number) by names, versions, addresses and checksums. The
+settings inside a TCF are a Siemens binary format and are not decoded: import
+the TCF into a DIGSI project copy and export a TEA-X. The toolkit never starts
+or controls SIPROTEC Tools.
 
 ### Network capture and live MMS (IEC 61850 troubleshooting)
 

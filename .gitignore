@@ -4,6 +4,9 @@ data/
 *.tea-x
 *.teax
 *.scd
+*.tcf
+*_COMFEDE_*
+*_HardwareInfo.json
 *.cfg
 *.dat
 *.png

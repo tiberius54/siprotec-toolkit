@@ -3,6 +3,10 @@
   record <file.cfg> [...]     health check, phasors and event list per record
   dz5 <archive.dz5> [--record N ...]
                               what a DIGSI project archive holds; analyse its fault records without DIGSI
+  retrieve [folder|zip] [--device NAME] [--log WORDS] [--save [folder]]
+                              what SIPROTEC Tools collected per device (configuration, logs, records), checks,
+                              and changes between retrieves of one relay; default folder Downloads\\SIPROTEC Tools;
+                              --save copies the folders into data/retrieves
   diff <a.teax> <b.teax>      settings that differ between two exports
   find <file.teax> <text>     settings whose name or path contains text
   scl <file.scd>              IEDs, GOOSE/SV control blocks, subscriptions, station checks
@@ -94,6 +98,61 @@ def cmd_dz5(argv: list[str]) -> None:
         print(f"  fault records: {len(inv.records)}"
               + (f" (numbers {inv.records[0].number}..{inv.records[-1].number})" if inv.records else ""))
         print("  device settings: in the DIGSI object store (not readable); export a TEA-X per device")
+
+
+def cmd_retrieve(argv: list[str]) -> int:
+    import tempfile
+    from pathlib import Path
+
+    from siprotec_toolkit.core import retrieve as rt
+
+    argv, save = list(argv), None
+    if "--save" in argv:
+        i = argv.index("--save")
+        has_dest = i + 1 < len(argv) and not argv[i + 1].startswith("--")
+        save = Path(argv[i + 1]) if has_dest else rt.DEFAULT_COPY_ROOT
+        del argv[i:i + 1 + has_dest]
+    device, words = _opt(argv, "--device").lower(), _opt(argv, "--log")
+    with tempfile.TemporaryDirectory(prefix="siprotec-retrieve-") as tmp:
+        try:
+            found = rt.scan(argv[0] if argv else rt.default_folder(), Path(tmp))
+        except ValueError as e:
+            print(e)
+            return 2
+        found = [r for r in found if device in f"{r.name} {r.serial}".lower()]
+        for r in found:
+            s = rt.summary(r)
+            print(f"# {s['name']}  {s['ip']}  retrieved {s['time'] or '?'}")
+            print(f"  {s['device_type'] or 'type unknown'}  serial {s['serial'] or 'unknown'}  "
+                  f"configuration {s['firmware'] or '?'}  function points {s['function_points'] or '?'}")
+            print(f"  product code {s['product_code'] or 'unknown'}")
+            for i in s["interfaces"]:
+                print(f"  {i['name']}: {i['ip']}")
+            print("  logs: " + (", ".join(f"{g['name']} ({g['entries']})" for g in s["logs"]) or "none")
+                  + f"; records: {len(s['records'])}; PQ files: {len(s['pq_files'])}")
+            for f in s["faults"]:
+                print(f"  fault {f['entry']} at {f['time']}: operated {', '.join(f['operated']) or 'nothing'}")
+            for p in s["records"]:
+                print(f"  record {p}")
+            for f in s["findings"]:
+                print(f"  [{f['severity']}] {f['detail']}")
+            if words:
+                hits = rt.log_events(r, words=words)
+                print(f"  {hits['total']} log event(s) with \"{words}\"")
+                for e in hits["events"]:
+                    print(f"    {e['time']}  {e['signal']} = {e['value']}")
+            print()
+        for h in rt.history(found):
+            print(f"# Same relay retrieved more than once: {' / '.join(h['names'])} ({h['serial'] or 'by name'})")
+            for st in h["steps"]:
+                print(f"  {st['from']} to {st['to']}: " + (f"{len(st['changes'])} change(s)" if st["changes"]
+                      else "no change found" if st["comparable"] else "can't compare, a configuration is missing"))
+                for c in st["changes"]:
+                    print(f"    {c['what']}: {c['before']} -> {c['after']}")
+        if save is not None:
+            new, there = rt.save_copy(found, save)
+            print(f"{len(new)} device folder(s) copied to {save}, {len(there)} already there")
+        return 0 if found else 1
 
 
 def cmd_diff(a: str, b: str) -> None:
@@ -467,6 +526,8 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["dz5"] and len(argv) >= 2:
         cmd_dz5(argv[1:])
         return 0
+    if argv[:1] == ["retrieve"]:
+        return cmd_retrieve(argv[1:])
     if len(argv) >= 2 and argv[0] == "record":
         cmd_record(argv[1:])
     elif len(argv) == 3 and argv[0] == "diff":
