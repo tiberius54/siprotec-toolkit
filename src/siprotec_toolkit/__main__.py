@@ -30,6 +30,8 @@
   knowledge rules [words] [--topic T] [--share]   rules, limits and procedures with their source
   knowledge export <out.json> [--internal]        write the pack; share copy by default
   knowledge share-check <folder>                  what must not leave our own use
+  knowledge sv-load [F4800S2I4U4[:svID] ...] [--link 100] [--goose BYTES:MS]
+                                                  SV/GOOSE bandwidth and streams per port (60 % rule)
   setup-ai --client <claude-code|claude-desktop|codex|gemini|vscode|cursor|lmstudio|other> [--write]
                               connect an AI client to the toolkit's MCP server (and copy the workflow skills)
 """
@@ -236,6 +238,8 @@ def cmd_knowledge(argv: list[str]) -> int:
             for row in e.table:
                 print("        " + " | ".join(row))
         return 0
+    if sub == "sv-load":
+        return _sv_load(rest)
     if sub == "export" and rest:
         internal = "--internal" in rest
         out = [a for a in rest if a != "--internal"][0]
@@ -250,6 +254,42 @@ def cmd_knowledge(argv: list[str]) -> int:
         return 1 if problems else 0
     print(__doc__)
     return 2
+
+
+def _sv_load(rest: list[str]) -> int:
+    """siprotec knowledge sv-load [TYPE[:svID] ...] [--link 100] [--limit 0.6] [--goose BYTES:MS]"""
+    from siprotec_toolkit.core import network_load as nl
+
+    link = float(_opt(rest, "--link", "100"))
+    limit = float(_opt(rest, "--limit", str(nl.LINK_LIMIT)))
+    goose = _opt(rest, "--goose", "")
+    no_prp = "--no-prp" in rest
+    types = [a for a in rest if a != "--no-prp"]
+    if goose:
+        size, ms = goose.split(":")
+        print(f"GOOSE {size} bytes at {ms} ms minimum time: {nl.goose_peak_mbps(int(size), float(ms)):.3f} Mbit/s peak")
+    if not types and not goose:
+        print(f"{'rate':>6} {'ASDU':>4} {'frame B':>8} {'Mbit/s':>8} {'@60%':>5} {'@80%':>5}   (8 channels, 10-char svID, VLAN + PRP, {link:g} Mbit/s link)")
+        for r in nl.table(link_mbps=link):
+            print(f"{r['sample_rate']:>6} {r['asdus']:>4} {r['frame_bytes']:>8} {r['mbps']:>8.3f} {r['streams_60']:>5} {r['streams_80']:>5}")
+        return 0
+    total = 0.0
+    for t in types:
+        stype, _, svid = t.partition(":")
+        try:
+            rate, asdus, i, u = nl.parse_stream_type(stype)
+        except ValueError as e:
+            print(e)
+            return 2
+        s = nl.SvStream(stype, rate, asdus, i, u, svid=svid)
+        m = nl.stream_mbps(s, prp=not no_prp)
+        total += m
+        print(f"  {stype:<16} {s.channels:>2} ch  {m:7.3f} Mbit/s  ({nl.streams_per_link(m, link, limit)} per {link:g} Mbit/s at {limit:.0%})")
+    if len(types) > 1:
+        share = total / link
+        print(f"  total {total:.3f} Mbit/s = {share:.1%} of {link:g} Mbit/s " + ("OK" if share <= limit else f"OVER the {limit:.0%} limit"))
+        return 0 if share <= limit else 1
+    return 0
 
 
 def cmd_station_diff(a: str, b: str, renames: list[str] | None = None) -> int:

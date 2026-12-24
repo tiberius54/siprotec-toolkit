@@ -173,6 +173,15 @@ settings before calling it a cause.
     siprotec knowledge issues data\teax\device.teax differential
     siprotec knowledge issues 7UT85 V09.30.01
 
+Process bus load: Mbit/s per SV stream (VLAN tag and PRP trailer counted),
+streams per port within the 60 % rule, and GOOSE peak load. Stream types are
+IEC 61869-9 names, optionally with the svID. Also in the Knowledge tab and as
+the AI tool `sv_load`.
+
+    siprotec knowledge sv-load                       # reference table, 8 channels
+    siprotec knowledge sv-load F4800S2I12U3:SMV_MU1_Stream1 F4800S2I8U3 --link 100
+    siprotec knowledge sv-load --goose 208:1         # 208-byte GOOSE, 1 ms minimum time
+
 Index the Resources folder next to the manuals for full-text search:
 `siprotec manuals index "C:\path\to\Resources"`.
 
