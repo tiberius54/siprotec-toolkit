@@ -166,3 +166,31 @@ def test_find_pms(tmp_path):
     assert ki.find_pms(tmp_path / "repo") == []
     (res / "PMS_SIPROTEC5_Devices_EN.pdf").write_bytes(b"")
     assert ki.find_pms(tmp_path / "repo") == [res / "PMS_SIPROTEC5_Devices_EN.pdf"]
+
+
+def test_inbox_entries_and_share_filter():
+    allx = {e.id: e for e in pack.load(share=False)}
+    shared = {e.id for e in pack.load(share=True)}
+    for i in ("pb.capabilities_v11", "pb.in_direction", "tsync.seamless_bmca", "tools.retrieve_layout"):
+        assert i in allx and i in shared and not allx[i].restricted
+    for i in ("net.cos_classes", "fat.wronglan", "bbp.maintenance_functions", "net.insights_conservative"):
+        assert allx[i].restricted and i not in shared
+    assert "9 " in allx["sv.stream_load_9_2le"].text or "9 streams" in allx["sv.stream_load_9_2le"].text
+    topics = {e.topic for e in allx.values()}
+    assert "time_sync" not in topics and "tools" in topics
+
+
+def test_sv_load_tool_and_route():
+    from siprotec_toolkit.agent import tools
+    from siprotec_toolkit.ui import web
+
+    r = tools.sv_load(["F4800S2I12U3:SMV_MU1_Stream1", "F4800S2I8U3:SMV_MU4_Stream1"], goose_bytes=208, goose_min_ms=1)
+    assert r["total_mbps"] == pytest.approx(13.632) and r["within_limit"] and r["goose_peak_mbps"] == pytest.approx(1.856)
+    assert tools.sv_load()["table"][2]["streams_60"] == 9
+    ws = web.Workspace()
+    try:
+        j = web.api_knowledge_svload(ws, {"streams": "F4800S1I8U4, F4800S1I8U4", "link_mbps": "10"})
+        assert not j["within_limit"]
+        json.dumps(j)
+    finally:
+        ws.close()

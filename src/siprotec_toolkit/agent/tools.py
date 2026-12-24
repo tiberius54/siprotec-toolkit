@@ -540,6 +540,35 @@ def knowledge_rules(query: str = "", topic: str = "", kind: str = "") -> list[di
     return [pack.as_dict(e) for e in pack.find(query, topic=topic, kind=kind)]
 
 
+@tool("read", "Process bus stream load", ("knowledge",))
+def sv_load(streams: list[str] | None = None, link_mbps: float = 100.0, limit: float = 0.6,
+            goose_bytes: int = 0, goose_min_ms: float = 0.0, prp: bool = True) -> dict:
+    """Bandwidth of SV streams and GOOSE on a process bus port (frame model in core/network_load.py).
+    streams: IEC 61869-9 stream types, optionally with the svID, e.g. ["F4800S2I4U4:MU1_SV1", "F4800S1I8U4"].
+    Returns Mbit/s per stream, streams per link within the limit, the total share and whether it is
+    within the Siemens 60 % rule. With no streams, returns the reference table for 8 channels."""
+    from siprotec_toolkit.core import network_load as nl
+
+    out: dict = {"link_mbps": link_mbps, "limit": limit}
+    if goose_bytes and goose_min_ms:
+        out["goose_peak_mbps"] = round(nl.goose_peak_mbps(goose_bytes, goose_min_ms), 4)
+    if not streams:
+        out["table"] = nl.table(link_mbps=link_mbps)
+        return out
+    rows, total = [], 0.0
+    for t in streams:
+        stype, _, svid = t.partition(":")
+        rate, asdus, i, u = nl.parse_stream_type(stype)
+        s = nl.SvStream(stype, rate, asdus, i, u, svid=svid)
+        m = nl.stream_mbps(s, prp=prp)
+        total += m
+        rows.append({"stream": t, "channels": s.channels, "frame_bytes": nl.sv_frame_bytes(s.channels, asdus, len(svid) if svid else 10, prp=prp),
+                     "mbps": round(m, 4), "streams_per_link": nl.streams_per_link(m, link_mbps, limit)})
+    out.update(streams=rows, total_mbps=round(total, 4), share=round(total / link_mbps, 4),
+               within_limit=total / link_mbps <= limit + 1e-9)
+    return out
+
+
 # ---- parity with the web UI --------------------------------------------------------------
 # Every web UI route and the tool that gives an AI the same function. None = page-only, with the reason.
 # tests/test_agent.py fails when a route is added without deciding this.
@@ -554,7 +583,7 @@ WEB_ROUTE_TOOLS: dict[str, str | None] = {
     "/api/capture": "analyze_capture", "/api/mms/survey": "mms_survey", "/api/mms/open": "compare_mms_survey",
     "/api/mms/compare": "compare_mms_survey",
     "/api/knowledge/rules": "knowledge_rules", "/api/knowledge/issues": "known_issues",
-    "/api/knowledge/search": "search_manuals",
+    "/api/knowledge/search": "search_manuals", "/api/knowledge/svload": "sv_load",
     "/api/mms/names": None,  # browsing a survey's variable names in the page; mms_survey returns the summary
     "/api/mms/download": None,  # downloading the survey or trace from the page; mms_survey(save_json=...) covers it
 }

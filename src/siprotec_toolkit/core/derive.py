@@ -1167,6 +1167,10 @@ def derive(
                 *({"param": "Measuring point in stream", "from": None, "to": s} for s in st.sources),
             ],
             why="The merging unit sends these measuring points as IEC 61869-9 sampled values on the process bus.",
+            notes=("In the stream settings check the direction of IN for each 3-phase measuring point: the subscriber "
+                   "must use the same convention (+3I0 is the default for new streams; projects upgraded from below "
+                   "V08.80 keep -3I0). Size the port with `siprotec knowledge sv-load`: sampled values at most 60 % "
+                   "of the link."),
             topic="merging unit sampled values stream", manual="device",
         ))
 

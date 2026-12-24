@@ -782,6 +782,14 @@ def api_knowledge_issues(ws: Workspace, body: dict) -> dict:
             "issues": [{**asdict(h.issue), "status": h.status, "why": h.why} for h in hits[:400]]}
 
 
+def api_knowledge_svload(ws: Workspace, body: dict) -> dict:
+    from siprotec_toolkit.agent import tools
+
+    streams = [x.strip() for x in str(body.get("streams", "")).replace(",", " ").split() if x.strip()]
+    return tools.sv_load(streams, link_mbps=float(body.get("link_mbps") or 100), limit=float(body.get("limit") or 0.6),
+                         goose_bytes=int(body.get("goose_bytes") or 0), goose_min_ms=float(body.get("goose_min_ms") or 0))
+
+
 def api_knowledge_search(ws: Workspace, body: dict) -> dict:
     from siprotec_toolkit.knowledge import manuals
 
@@ -802,7 +810,7 @@ ROUTES = {"/api/record": api_record, "/api/viewer": api_viewer,
           "/api/mms/compare": api_mms_compare, "/api/mms/names": api_mms_names,
           "/api/mms/download": api_mms_download,
           "/api/knowledge/rules": api_knowledge_rules, "/api/knowledge/issues": api_knowledge_issues,
-          "/api/knowledge/search": api_knowledge_search}
+          "/api/knowledge/search": api_knowledge_search, "/api/knowledge/svload": api_knowledge_svload}
 
 
 def make_handler(ws: Workspace, sessions_root: Path, guides_root: Path | None = None):

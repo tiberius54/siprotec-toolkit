@@ -307,6 +307,15 @@ select{font:inherit;padding:7px 10px;border:1px solid var(--line);background:#ff
       </div>
     </div>
   </div>
+  <div class="card"><h3>Process bus stream load</h3>
+    <p class="lead" style="margin:0 0 8px">IEC 61869-9 stream types, optionally with the svID (e.g. <span class="mono">F4800S1I8U4:MU1_SV1</span>), separated by spaces. Counts VLAN tag and PRP trailer; leave empty for the reference table.</p>
+    <div class="row">
+      <label class="f">Streams on one port<input type="text" id="svlStreams" placeholder="F4800S2I12U3:SMV_MU1_Stream1 F4800S2I8U3" style="width:360px"></label>
+      <label class="f">Link Mbit/s<input type="text" id="svlLink" value="100" style="width:70px"></label>
+      <label class="f">GOOSE bytes / min ms<span><input type="text" id="svlGb" placeholder="208" style="width:60px"> <input type="text" id="svlGm" placeholder="1" style="width:40px"></span></label>
+      <button class="btn" id="svlGo">Calculate</button><span class="busy" id="svlBusy">…</span>
+    </div>
+  </div>
   <div class="card"><h3>Search manuals and documents</h3>
     <div class="row">
       <label class="f">Words<input type="text" id="ksText" placeholder="e.g. Oper.bin.outp. under test"></label>
@@ -754,6 +763,18 @@ $("#ksGo").onclick=async()=>{
     j.hits.map(h=>`<tr><td>${esc(h.doc)}</td><td class="num">${h.page}</td><td>${esc(h.section)}</td><td>${esc(h.snippet)}</td></tr>`).join("")+`</table></div>`;
 };
 $("#ksText").addEventListener("keydown",e=>{ if(e.key==="Enter") $("#ksGo").click(); });
+$("#svlGo").onclick=async()=>{
+  const j=await api("/api/knowledge/svload",{streams:$("#svlStreams").value,link_mbps:$("#svlLink").value,goose_bytes:$("#svlGb").value,goose_min_ms:$("#svlGm").value},$("#svlBusy"));
+  const g=j.goose_peak_mbps!==undefined?`<p>GOOSE peak after a change: <b>${j.goose_peak_mbps.toFixed(3)} Mbit/s</b></p>`:"";
+  if(j.table){
+    $("#kOut").innerHTML=`<div class="card"><h3>Reference: 8 channels, 10-character svID, ${j.link_mbps} Mbit/s link</h3>${g}<table><tr><th>Rate Hz</th><th>ASDU</th><th class="num">Frame bytes</th><th class="num">Mbit/s</th><th class="num">Streams at 60 %</th><th class="num">at 80 %</th></tr>`+
+      j.table.map(r=>`<tr><td>${r.sample_rate}</td><td>${r.asdus}</td><td class="num">${r.frame_bytes}</td><td class="num">${r.mbps.toFixed(3)}</td><td class="num">${r.streams_60}</td><td class="num">${r.streams_80}</td></tr>`).join("")+`</table></div>`;
+    return;
+  }
+  $("#kOut").innerHTML=`<div class="card"><h3>${j.total_mbps.toFixed(3)} Mbit/s = ${(j.share*100).toFixed(1)} % of ${j.link_mbps} Mbit/s ${j.within_limit?'<span class="tag on">within 60 %</span>':'<span class="tag error">over 60 %</span>'}</h3>${g}
+    <table><tr><th>Stream</th><th class="num">Channels</th><th class="num">Frame bytes</th><th class="num">Mbit/s</th><th class="num">Fit per link</th></tr>`+
+    j.streams.map(r=>`<tr><td class="mono">${esc(r.stream)}</td><td class="num">${r.channels}</td><td class="num">${r.frame_bytes}</td><td class="num">${r.mbps.toFixed(3)}</td><td class="num">${r.streams_per_link}</td></tr>`).join("")+`</table></div>`;
+};
 </script>
 <script src="/viewer.js"></script>
 </body>
