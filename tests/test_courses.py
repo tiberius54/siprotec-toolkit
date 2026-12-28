@@ -13,7 +13,6 @@ from siprotec_toolkit.__main__ import main
 from siprotec_toolkit.core import network_load as nl
 from siprotec_toolkit.core import time_error as te
 from siprotec_toolkit.courses import build as cb
-from siprotec_toolkit.courses import editions as ed
 from siprotec_toolkit.courses import model
 from siprotec_toolkit.knowledge import pack
 
