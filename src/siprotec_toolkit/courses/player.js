@@ -44,7 +44,8 @@ function order(id, n) {
 }
 
 /* ---------- progress ---------- */
-const blank = () => ({done: {}, notes: {}, quiz: [], cards: {}});
+const walks = new Map((C.walkthroughs || []).map(w => [w.id, w])), cases = new Map((C.cases || []).map(c => [c.id, c]));
+const blank = () => ({done: {}, notes: {}, quiz: [], cards: {}, steps: {}, cases: {}});
 let saved = true;
 function clean(x) {
   const s = blank();
@@ -52,6 +53,8 @@ function clean(x) {
   for (const id of Object.keys(x.done || {})) if (lessons.has(id) && x.done[id] === true) s.done[id] = true;
   for (const [k, v] of Object.entries(x.notes || {})) if (typeof v === 'string') s.notes[k] = v.slice(0, 20000);
   for (const [k, v] of Object.entries(x.cards || {})) if (v === true) s.cards[k] = true;
+  for (const w of walks.values()) for (const c of w.chapters) for (const t of c.steps) { const k = w.id + ':' + t.n; if (x.steps && x.steps[k] === true) s.steps[k] = true; }
+  for (const id of cases.keys()) if (x.cases && x.cases[id] === true) s.cases[id] = true;
   if (Array.isArray(x.quiz)) s.quiz = x.quiz.filter(q => q && Number.isFinite(q.score) && Number.isFinite(q.of) && typeof q.at === 'string').slice(-50);
   return s;
 }
@@ -63,9 +66,12 @@ function save() {
 }
 const pct = () => lessons.size ? Math.round(100 * Object.keys(S.done).length / lessons.size) : 0;
 
+const count = w => { const all = w.chapters.flatMap(c => c.steps); return [all.filter(t => S.steps[w.id + ':' + t.n]).length, all.length]; };
+
 /* ---------- navigation ---------- */
 function link(hash, text, done) {
-  return el('a', {href: '#' + hash, 'aria-current': location.hash.slice(1) === hash || (!location.hash && hash === 'start') ? 'page' : null},
+  const here = location.hash.slice(1);
+  return el('a', {href: '#' + hash, 'aria-current': here === hash || (hash.startsWith('w/') && here.startsWith(hash + '/')) || (!location.hash && hash === 'start') ? 'page' : null},
     text, done && el('span', {class: 'tick', 'aria-label': 'done'}, '✓'));
 }
 function drawNav() {
@@ -73,6 +79,7 @@ function drawNav() {
     ...C.outline.map((l, i) => l.id ? link('l/' + l.id, `${i + 1}. ${l.title}`, S.done[l.id])
       : el('div', {class: 'off'}, `${i + 1}. ${l.title}`, el('span', {class: 'soon'}, 'soon'))),
     el('h2', {}, 'Practice'),
+    ...[...walks.values()].map(w => { const [d, n] = count(w); return link('w/' + w.id, w.title, n && d === n); }), ...[...cases.values()].map(c => link('c/' + c.id, 'Case: ' + c.title, S.cases[c.id])),
     ...(C.quiz || []).length ? [link('quiz', 'Quiz')] : [], ...(C.cards || []).length ? [link('cards', 'Flashcards')] : [],
     el('h2', {}, 'Reference'), link('ref', 'Glossary and sources'), link('progress', 'My progress'),
     el('div', {class: 'prog'}, el('div', {class: 'bar'}, el('i', {style: `width:${pct()}%`})),
@@ -101,14 +108,14 @@ const show = {
     : el('div', {class: 'pending'}, 'Picture pending: ' + b.alt), el('figcaption', {}, b.caption + ' ', internal(b))),
   example: b => el('div', {class: 'card ex'}, el('h3', {}, 'Worked example: ' + b.title), el('ol', {}, b.steps.map(s => el('li', {html: inline(s)}))), el('div', {class: 'res', html: inline(b.result)})),
   table: b => { const num = b.head.map((_, i) => b.rows.every(r => /^[\d.,]+( Hz| %)?$/.test(r[i])));
-    return el('div', {class: 'scroll', tabindex: 0, role: 'region', 'aria-label': b.caption || 'Table'}, el('table', {}, b.caption && el('caption', {}, b.caption), el('thead', {}, el('tr', {}, b.head.map((h, i) => el('th', {scope: 'col', class: num[i] && 'n'}, h)))),
-      el('tbody', {}, b.rows.map(r => el('tr', {}, r.map((c, i) => el('td', {class: num[i] && 'n', html: inline(c)}))))))); },
+    return el('div', {class: 'scroll', tabindex: 0, role: 'region', 'aria-label': b.caption || b.label || 'Table'}, el('table', {}, b.caption && el('caption', {}, b.caption), el('thead', {}, el('tr', {}, b.head.map((h, i) => el('th', {scope: 'col', class: num[i] && 'n'}, h)))),
+      el('tbody', {}, b.rows.map(r => el('tr', {}, r.map((c, i) => b.plain ? el('td', {}, c) : el('td', {class: num[i] && 'n', html: inline(c)}))))))); },
   check: b => { const c = choice(b); return el('div', {class: 'card'}, el('h3', {}, 'Check yourself'), p(b.q), c.box,
     document.body.classList.contains('present') && button('Show answer', e => { c.reveal(null); e.target.remove(); }), c.why); },
-  rule: b => el('div', {class: 'card'}, el('div', {class: 'row between'}, el('h3', {}, b.title), internal(b)), p(b.text), el('p', {class: 'cite'}, 'Source: ' + b.cite)),
-  takeaway: b => { const id = 't-' + b.id; return el('div', {class: 'card'}, el('h3', {}, el('label', {for: id}, 'Your takeaway')), p(b.prompt),
+  rule: b => el('div', {class: 'card'}, el('div', {class: 'row between'}, el('h3', {}, b.title), internal(b)), p(b.text), (b.table || []).length > 1 && show.table({head: b.table[0], rows: b.table.slice(1), label: b.title}), el('p', {class: 'cite'}, 'Source: ' + b.cite)),
+  takeaway: b => { const id = 't-' + b.id; return el('div', {class: 'card'}, el('h3', {}, el('label', {for: id}, b.title || 'Your takeaway')), p(b.prompt),
     el('textarea', {id, oninput: e => { S.notes[b.id] = e.target.value; save(); }}, S.notes[b.id] || '')); },
-  lab: () => portLab()
+  lab: b => ({'port-load': portLab, 'test-mode': testLab})[b.id]()
 };
 function block(b) {
   const n = show[b.type](b);
@@ -168,6 +175,52 @@ function portLab() {
   return box;
 }
 
+/* ---------- lab: test mode and simulation ---------- */
+function testLab() {
+  const box = el('section', {class: 'card lab', 'aria-label': 'Lab: which message counts?'});
+  if (!Labs.testCheck(C.labs.test, C.labs.sv)) { box.append(el('h3', {}, 'Lab: which message counts?'), 'This lab is switched off because its rules no longer match the toolkit. Rebuild the course.'); return box; }
+  const OUT = ['The breaker contact operates', 'The relay acts, but the contact stays open', 'The relay does not act'];
+  const outcome = r => r.contact ? 0 : r.acts ? 1 : 2;
+  const tasks = [
+    {name: 'Task 1', ask: 'The relay is On and simulation is off. A test set sends a simulated trip, and no real trip is present.', v: {beh: 'on', sim: false, real: 'none', simulated: 'false'}},
+    {name: 'Task 2', ask: 'Someone turned simulation on but forgot Test mode. The test set sends a simulated trip without the test flag.', v: {beh: 'on', sim: true, real: 'none', simulated: 'false'}},
+    {name: 'Task 3', ask: 'The relay is in Test/relay blocked and simulation is on. The simulated trip carries the test flag.', v: {beh: 'test/blocked', sim: true, real: 'none', simulated: 'true'}},
+    {name: 'Free play', v: {beh: 'on', sim: false, real: 'false', simulated: 'none'}}];
+  const flag = x => x === 'none' ? null : x === 'true';
+  let t = 0, open = false, guess = null, v;
+  const result = () => Labs.receive(v.beh, v.sim, flag(v.real), flag(v.simulated));
+  function pick(i) { t = i; open = !tasks[i].ask; guess = null; v = {mu: 'on', ...tasks[i].v}; draw(); }
+  function why(r) {
+    if (!r.source) return v.simulated !== 'none' ? 'Simulation is off, so the simulated copy is ignored, and there is no real message.' : 'No trip message reaches the relay.';
+    const copy = r.source === 'simulated' ? 'Simulation is on, so the relay takes the simulated copy.' : v.simulated === 'none' ? 'The relay takes the real message.' : 'Simulation is off, so the simulated copy is ignored and the relay takes the real message.';
+    return copy + (r.data === 'not processed' ? ' It is off, so it processes nothing.' : r.data === 'invalid' ? ' The message carries the test flag but the relay is not in Test, so the data counts as invalid.' : r.contact ? ' The data is valid and nothing blocks the output.' : ' The data is valid, but the relay outputs are blocked.');
+  }
+  function draw() {
+    const T = tasks[t];
+    box.replaceChildren(el('h3', {}, 'Lab: which message counts?'), el('p', {class: 'meta'}, 'A trip message reaches the relay by GOOSE. What does the relay do?'),
+      el('div', {class: 'tabs'}, tasks.map((x, i) => el('button', {type: 'button', 'aria-pressed': String(i === t), onclick: () => pick(i)}, x.name))));
+    if (!open) { box.append(p(T.ask), el('p', {class: 'meta'}, 'Your prediction:'), el('div', {class: 'opts'}, OUT.map((o, i) => button(o, () => { guess = i; open = true; draw(); })))); return; }
+    if (guess != null) { const want = outcome(result()); box.append(el('p', {}, el('strong', {class: guess === want ? 'ok' : 'no'}, guess === want ? 'Correct. ' : `Not quite. ${OUT[want]}. `), why(result()))); guess = null; }
+    const out = el('div', {'aria-live': 'polite'});
+    const pickOne = (label, key, opts) => { const id = 's-' + key; return [el('label', {for: id}, label), el('select', {id, onchange: e => { v[key] = e.target.value; res(); }}, opts.map(([x, n]) => el('option', {value: x, selected: v[key] === x}, n)))]; };
+    const modes = [['on', 'On'], ['on-blocked', 'On, outputs blocked'], ['test', 'Test'], ['test/blocked', 'Test/relay blocked'], ['off', 'Off']];
+    const copy = [['none', 'Not on the network'], ['false', 'Trip, test flag off'], ['true', 'Trip, test flag on']];
+    function res() {
+      const r = result(), k = outcome(r), sv = Labs.svUsed(v.beh, v.mu);
+      out.replaceChildren(el('div', {class: 'big' + (k === 0 ? ' no' : '')}, OUT[k]), el('p', {}, why(r)),
+        el('dl', {class: 'dl'}, el('dt', {}, 'Copy used'), el('dd', {}, r.source || 'none'), el('dt', {}, 'Data counts as'), el('dd', {}, r.data || 'nothing received'), el('dt', {}, 'Relay sends with'), el('dd', {}, r.sends),
+          el('dt', {}, 'Sampled values'), el('dd', {class: sv ? 'ok' : 'no'}, sv ? 'used' : 'not used')));
+    }
+    box.append(out, ...pickOne('Relay mode', 'beh', modes),
+      el('label', {class: 'chk'}, el('input', {type: 'checkbox', checked: v.sim, onchange: e => { v.sim = e.target.checked; res(); }}), 'Simulation on in the relay'),
+      ...pickOne('Real trip message', 'real', copy), ...pickOne('Simulated trip message', 'simulated', copy), ...pickOne('Merging unit mode (for sampled values)', 'mu', modes),
+      el('p', {class: 'meta', style: 'margin-top:12px'}, 'In a SIPROTEC 5, setting 91.151 also decides whether outputs operate in Test.'));
+    res();
+  }
+  pick(0);
+  return box;
+}
+
 /* ---------- pages ---------- */
 const page = (cls, ...k) => el('div', {class: 'page ' + (cls || '')}, ...k);
 function start() {
@@ -186,7 +239,34 @@ function lesson(id) {
       el('div', {class: 'card'}, el('h3', {}, 'You will be able to'), el('ul', {}, l.goals.map(g => el('li', {}, g))))),
     ...l.blocks.map(b => { const x = block(b); if (b.type !== 'lab') x.classList.add('step'); return x; }),
     el('div', {class: 'row between acts'}, i > 0 ? el('a', {href: '#l/' + ids[i - 1]}, 'Previous lesson') : el('span'),
-      button(S.done[id] ? 'Completed. Mark as not done' : 'Mark lesson complete', done, S.done[id] ? '' : 'primary'), i + 1 < ids.length ? el('a', {href: '#l/' + ids[i + 1]}, 'Next lesson') : (C.quiz || []).length ? el('a', {href: '#quiz'}, 'Go to the quiz') : el('span')));
+      button(S.done[id] ? 'Completed. Mark as not done' : 'Mark lesson complete', done, S.done[id] ? '' : 'primary'), i + 1 < ids.length ? el('a', {href: '#l/' + ids[i + 1]}, 'Next lesson') : cases.size ? el('a', {href: '#c/' + [...cases.keys()][0]}, 'Go to the case') : (C.quiz || []).length ? el('a', {href: '#quiz'}, 'Go to the quiz') : el('span')));
+}
+function walk(id, k) {
+  const w = walks.get(id); if (!w) return start();
+  const intro = [el('h1', {}, w.title), p(w.summary, 'lead')], state = c => c.steps.filter(t => S.steps[w.id + ':' + t.n]).length;
+  if (!w.chapters.length) return page('', ...intro, el('div', {class: 'pending'}, 'The step log was not available when this page was built.'));
+  const c = w.chapters[k];
+  if (!c) { const [d, n] = count(w); return page('', ...intro, el('p', {class: 'meta'}, `${d} of ${n} steps done`),
+    el('ol', {class: 'chapters'}, w.chapters.map((x, i) => el('li', {}, el('a', {href: `#w/${id}/${i + 1}`}, x.title), el('span', {class: 'meta'}, ` · steps ${x.steps[0].n} to ${x.steps[x.steps.length - 1].n} · ${state(x)} of ${x.steps.length} done`))))); }
+  const note = el('p', {class: 'meta', 'aria-live': 'polite'}), left = () => { note.textContent = `${state(c)} of ${c.steps.length} steps done in this chapter`; }; left();
+  const nextTo = (i, text) => w.chapters[i] ? el('a', {href: `#w/${id}/${i + 1}`}, text + ': ' + w.chapters[i].title) : el('span');
+  return page('wide', el('p', {class: 'meta'}, el('a', {href: '#w/' + id}, w.title), ` · chapter ${k + 1} of ${w.chapters.length}`), el('h1', {}, c.title), note,
+    ...c.steps.map(t => { const key = w.id + ':' + t.n; return el('section', {class: 'card step'}, el('div', {class: 'row between'}, el('h2', {class: 'flat'}, `${t.n}. ${t.action}`),
+      el('label', {class: 'chk'}, el('input', {type: 'checkbox', checked: S.steps[key], onchange: e => { if (e.target.checked) S.steps[key] = true; else delete S.steps[key]; save(); left(); }}), 'Done')),
+      t.path && el('p', {class: 'path'}, t.path), t.why && el('p', {}, el('strong', {}, 'Why: '), t.why),
+      t.changes.length > 0 && show.table(t.changes.some(x => x[1]) ? {head: ['Setting', 'Before', 'Set to'], rows: t.changes, plain: true} : {head: ['Setting', 'Set to'], rows: t.changes.map(x => [x[0], x[2]]), plain: true}),
+      t.data ? el('button', {type: 'button', class: 'pic', 'aria-label': 'Enlarge the picture of step ' + t.n, onclick: e => zoom({data: t.data, alt: t.action}, e.currentTarget)}, el('img', {src: t.data, alt: 'DIGSI after step ' + t.n + ': ' + t.action})) : el('div', {class: 'pending'}, 'Picture pending: needs the bench session'),
+      t.notes && el('p', {class: 'tip'}, t.notes), t.refs.length > 0 && el('p', {class: 'cite'}, 'Manual: ' + t.refs.join('; '))); }),
+    el('div', {class: 'row between acts'}, nextTo(k - 1, 'Previous'), nextTo(k + 1, 'Next')));
+}
+function casePage(id) {
+  const c = cases.get(id); if (!c) return start();
+  const after = el('div', {hidden: true}); let left = c.questions.length;
+  const ask = c.questions.map((q, i) => { const ch = choice(q, () => { if (--left === 0) { S.cases[id] = true; save(); after.hidden = false; } else ask[i + 1].hidden = false; });
+    return el('div', {class: 'card step', hidden: i > 0}, el('h3', {}, `Question ${i + 1} of ${c.questions.length}`), p(q.q), ch.box, ch.why); });
+  after.append(...c.after.map(b => { const x = block(b); x.classList.add('step'); return x; }));
+  return page('wide', el('p', {class: 'meta'}, `Case · ${c.minutes} min`), el('h1', {}, c.title), p(c.summary, 'lead'), ...c.evidence.map(b => { const x = block(b); x.classList.add('step'); return x; }),
+    el('h2', {}, 'Commit to an answer'), ...ask, after);
 }
 function quiz() {
   const Q = C.quiz || [], per = {}; let left = Q.length, score = 0;
@@ -213,7 +293,7 @@ function cards() {
   draw(); return page('', el('h1', {}, 'Flashcards'), p('Say the answer aloud, then turn the card over.', 'lead'), box);
 }
 function ref() {
-  const src = [...new Set(C.lessons.flatMap(l => l.blocks.filter(b => b.type === 'rule').map(b => b.cite)))];
+  const src = [...new Set([...C.lessons.flatMap(l => l.blocks), ...[...cases.values()].flatMap(c => [...c.evidence, ...c.after])].filter(b => b.type === 'rule').map(b => b.cite))];
   return page('', el('h1', {}, 'Glossary and sources'), ...(C.glossary || []).map(g => el('div', {}, el('h3', {}, g.term), p(g.text))), el('h2', {}, 'Sources'), el('ul', {}, src.map(s => el('li', {}, s))));
 }
 function progress() {
@@ -222,7 +302,7 @@ function progress() {
     catch { msg.textContent = 'That file is not a progress export of this course. Nothing was changed.'; } }}), msg = el('p', {class: 'no', 'aria-live': 'polite'});
   const exp = () => { const u = URL.createObjectURL(new Blob([JSON.stringify({course: C.id, exported: new Date().toISOString(), progress: S}, null, 1)], {type: 'application/json'}));
     el('a', {href: u, download: C.id + '-progress.json'}).click(); setTimeout(() => URL.revokeObjectURL(u), 1000); };
-  return page('', el('h1', {}, 'My progress'), p('Everything stays in this browser. Nothing is sent anywhere.', 'lead'), el('ul', {}, C.lessons.map(l => el('li', {}, `${l.title}: ${S.done[l.id] ? 'complete' : 'open'}`))),
+  return page('', el('h1', {}, 'My progress'), p('Everything stays in this browser. Nothing is sent anywhere.', 'lead'), el('ul', {}, C.lessons.map(l => el('li', {}, `${l.title}: ${S.done[l.id] ? 'complete' : 'open'}`)), [...walks.values()].map(w => el('li', {}, `${w.title}: ${count(w).join(' of ')} steps`)), [...cases.values()].map(c => el('li', {}, `Case, ${c.title}: ${S.cases[c.id] ? 'complete' : 'open'}`))),
     el('h2', {}, 'Quiz results'), S.quiz.length ? el('ul', {}, S.quiz.map(q => el('li', {}, `${q.at.slice(0, 10)}: ${q.score} of ${q.of}`))) : el('p', {}, 'No attempts yet.'),
     el('h2', {}, 'Move to another computer'), el('div', {class: 'row'}, button('Export progress', exp, 'primary'), el('label', {for: 'rest'}, 'Restore from a file:'), file), msg,
     el('h2', {}, 'Start again'), button('Clear my progress', e => { if (e.target.dataset.sure) { S = blank(); save(); route(); } else { e.target.dataset.sure = 1; e.target.textContent = 'Press again to clear lessons, notes and scores'; } }));
@@ -231,6 +311,7 @@ function find(q) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean), hits = [];
   const add = (hash, title, text) => { const low = (title + ' ' + text).toLowerCase(); if (words.every(w => low.includes(w))) { const at = Math.max(0, text.toLowerCase().indexOf(words[0]) - 50); hits.push(el('div', {class: 'card'}, el('a', {href: '#' + hash}, title), el('p', {class: 'meta'}, plain(text).slice(at, at + 180)))); } };
   for (const l of C.lessons) add('l/' + l.id, l.title, [l.summary, ...l.blocks.filter(b => b.type !== 'note').flatMap(b => [b.md, b.title, b.text, b.caption, b.q, b.why, ...(b.steps || [])])].filter(Boolean).join(' '));
+  for (const w of walks.values()) w.chapters.forEach((c, i) => c.steps.forEach(t => add(`w/${w.id}/${i + 1}`, `${w.title}: ${t.n}. ${t.action}`, [t.path, t.why, t.notes, ...t.changes.map(x => x.join(' '))].join(' '))));
   for (const g of C.glossary || []) add('ref', g.term, g.text);
   return page('', el('h1', {}, 'Search'), el('p', {class: 'lead'}, `${hits.length} result${hits.length === 1 ? '' : 's'} for “${q}”`), ...hits);
 }
@@ -270,7 +351,8 @@ function put(n) {
 }
 function route(top = true) {
   const h = decodeURIComponent(location.hash.slice(1));
-  put(h.startsWith('l/') ? lesson(h.slice(2)) : ({quiz, cards, ref, progress}[h] || start)());
+  const q = h.split('/');
+  put(q[0] === 'l' ? lesson(q[1]) : q[0] === 'w' ? walk(q[1], q[2] ? q[2] - 1 : -1) : q[0] === 'c' ? casePage(q[1]) : ({quiz, cards, ref, progress}[h] || start)());
   drawNav();
   if (top) { $('#search').value = ''; nav.classList.remove('open'); $('#menu').setAttribute('aria-expanded', 'false'); scrollTo({top: 0, behavior: 'instant'}); main.focus({preventScroll: true}); }
 }

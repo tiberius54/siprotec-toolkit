@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1b1b2b">
+<rect width="800" height="500" fill="#ffffff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#007a7a"/></marker><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3222a"/></marker></defs>
+<text x="24" y="20" font-size="16" text-anchor="start" font-weight="600" fill="#1b1b2b">Right: A to A, B to B, nothing in between</text>
+<rect x="60" y="44" width="130" height="90" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="125.0" y="94.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Merging unit</text>
+<rect x="610" y="44" width="130" height="90" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="675.0" y="94.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Relay</text>
+<rect x="340" y="32" width="120" height="42" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="400.0" y="58.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">LAN A</text>
+<rect x="340" y="104" width="120" height="42" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="400.0" y="130.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">LAN B</text>
+<text x="196" y="62" font-size="13" text-anchor="start" font-weight="400" fill="#1b1b2b">A</text>
+<text x="196" y="130" font-size="13" text-anchor="start" font-weight="400" fill="#1b1b2b">B</text>
+<text x="604" y="62" font-size="13" text-anchor="end" font-weight="400" fill="#1b1b2b">A</text>
+<text x="604" y="130" font-size="13" text-anchor="end" font-weight="400" fill="#1b1b2b">B</text>
+<path d="M210 66L338 54" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M210 116L338 124" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M460 53L590 66" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M460 125L590 112" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<text x="24" y="184" font-size="16" text-anchor="start" font-weight="600" fill="#1b1b2b">Mistake 1: the fibres of one device are swapped</text>
+<rect x="60" y="208" width="130" height="90" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="125.0" y="258.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Merging unit</text>
+<rect x="610" y="208" width="130" height="90" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="675.0" y="258.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Relay</text>
+<rect x="340" y="196" width="120" height="42" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="400.0" y="222.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">LAN A</text>
+<rect x="340" y="268" width="120" height="42" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="400.0" y="294.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">LAN B</text>
+<text x="196" y="226" font-size="13" text-anchor="start" font-weight="400" fill="#1b1b2b">A</text>
+<text x="196" y="294" font-size="13" text-anchor="start" font-weight="400" fill="#1b1b2b">B</text>
+<text x="604" y="226" font-size="13" text-anchor="end" font-weight="400" fill="#1b1b2b">A</text>
+<text x="604" y="294" font-size="13" text-anchor="end" font-weight="400" fill="#1b1b2b">B</text>
+<path d="M210 230L338 282" fill="none" stroke="#b3222a" stroke-width="3" marker-end="url(#r)"/>
+<path d="M210 280L338 224" fill="none" stroke="#b3222a" stroke-width="3" marker-end="url(#r)"/>
+<path d="M460 217L590 230" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M460 289L590 276" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<text x="24" y="348" font-size="16" text-anchor="start" font-weight="600" fill="#1b1b2b">Mistake 2: the two networks are connected</text>
+<rect x="60" y="372" width="130" height="90" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="125.0" y="422.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Merging unit</text>
+<rect x="610" y="372" width="130" height="90" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="675.0" y="422.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Relay</text>
+<rect x="340" y="360" width="120" height="42" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="400.0" y="386.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">LAN A</text>
+<rect x="340" y="432" width="120" height="42" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="400.0" y="458.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">LAN B</text>
+<text x="196" y="390" font-size="13" text-anchor="start" font-weight="400" fill="#1b1b2b">A</text>
+<text x="196" y="458" font-size="13" text-anchor="start" font-weight="400" fill="#1b1b2b">B</text>
+<text x="604" y="390" font-size="13" text-anchor="end" font-weight="400" fill="#1b1b2b">A</text>
+<text x="604" y="458" font-size="13" text-anchor="end" font-weight="400" fill="#1b1b2b">B</text>
+<path d="M210 394L338 382" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M210 444L338 452" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M460 381L590 394" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M460 453L590 440" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M400 402V430" fill="none" stroke="#b3222a" stroke-width="3"/>
+<text x="412" y="421" font-size="13" text-anchor="start" font-weight="400" fill="#b3222a">cable between them</text>
+</svg>

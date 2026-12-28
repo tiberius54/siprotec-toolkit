@@ -15,3 +15,4 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
+!courses/*/case/*.scd

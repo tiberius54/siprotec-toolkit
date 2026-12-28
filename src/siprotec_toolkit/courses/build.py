@@ -6,16 +6,20 @@ import base64
 import datetime as dt
 import io
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from siprotec_toolkit.capture import steplog
+from siprotec_toolkit.core import capture_checks, test_mode
 from siprotec_toolkit.core import network_load as nl
 from siprotec_toolkit.courses import editions as ed
-from siprotec_toolkit.courses.model import Course, CourseError, load
+from siprotec_toolkit.courses.model import Course, CourseError, block_lists, inside, load
+from siprotec_toolkit.formats import scl
 from siprotec_toolkit.knowledge import pack
 
 HERE = Path(__file__).parent
-MAX_WIDTH = 1600
+MAX_WIDTH = 1920
 LINK_MBPS = 100.0
 
 
@@ -38,6 +42,23 @@ def golden() -> list[list]:
             m = nl.sv_mbps(rate, asdus, ch, svid, vlan, prp)
             out.append([rate, asdus, ch, svid, vlan, prp, m, nl.streams_per_link(m, LINK_MBPS)])
     return out
+
+
+def golden_test_mode() -> list[list]:
+    """Every combination of the test-mode lab, answered by core."""
+    out = []
+    flags = (None, False, True)
+    for beh in test_mode.BEHAVIOUR:
+        for sim in (False, True):
+            for real in flags:
+                for simulated in flags:
+                    r = test_mode.receive(beh, sim, real, simulated)
+                    out.append([beh, sim, real, simulated, r.source, r.data, r.acts, r.contact, r.sends])
+    return out
+
+
+def golden_sv() -> list[list]:
+    return [[a, b, test_mode.sv_used(a, b)] for a in test_mode.BEHAVIOUR for b in test_mode.BEHAVIOUR]
 
 
 def _find(name: str, course: Course, media: Path | None) -> Path | None:
@@ -85,15 +106,51 @@ def _load_rows(b: dict) -> dict:
                      "Mbit/s per stream", f"Streams within {nl.LINK_LIMIT:.0%}"]}
 
 
+def _capture(b: dict, course: Course, cache: dict) -> dict:
+    """Turn a capture block into a table with what the toolkit reads from the capture and the station file."""
+    key = (b["file"], b["scd"])
+    if key not in cache:
+        paths = [inside(course.folder, n) for n in key]
+        for p in paths:
+            if not p.is_file():
+                raise CourseError(f"{p.name}: not found in the course folder")
+        cache[key] = (capture_checks.analyze(paths[0], scd=paths[1]), scl.load(paths[1]))
+    a, station = cache[key]
+    show = b["show"]
+    if show == "streams":
+        head = ["Stream", "Type", "Frames", "Lost", "Revision", "Channels", "Sync", "Clock"]
+        rows = [[s["sv_id"], "Sampled values", str(s["frames"]), str(s["lost_samples"]), _join(s["conf_rev"]), str(s["channels"]),
+                 _join(sorted(s["smp_synch"])), _join(s["gm_identity"])] for s in a["sv"]]
+        rows += [[g["gocb_ref"], "GOOSE", str(g["frames"]), str(g["lost_frames"]), _join(g["conf_rev"]), "", "", ""] for g in a["goose"]]
+    elif show == "clock":
+        head = ["Grandmaster", "Clock class", "Meaning"]
+        rows = [[g["gm_identity"], _join(g["clock_class"]), _join(g["clock_class_text"])] for g in a["ptp"]["grandmasters"]]
+    elif show == "station":
+        head = ["Stream", "Type", "Revision"]
+        rows = [[cb.app_id if cb.kind == "SMV" else cb.mms_ref, "Sampled values" if cb.kind == "SMV" else "GOOSE", cb.conf_rev]
+                for cb in station.control_blocks if cb.kind in ("SMV", "GOOSE")]
+    else:
+        head = ["Severity", "Area", "Where", "Finding"]
+        rows = [[f["severity"], f["area"], f["where"], re.sub(r" \(T[TG] \d+\)|, T[TG] \d+", "", f["detail"])] for f in a["findings"]]
+    return {**{k: v for k, v in b.items() if k not in ("file", "scd", "show")}, "type": "table", "head": head, "rows": rows}
+
+
+def _join(values) -> str:
+    return ", ".join(map(str, values))
+
+
 def _resolve(course: Course, media: Path | None, svgs: list[str], pending: list[str]) -> None:
-    for lesson in course.lessons:
-        for i, b in enumerate(lesson["blocks"]):
+    captures: dict = {}
+    for _, blocks in block_lists(course):
+        for i, b in enumerate(blocks):
             if b["type"] == "rule":
                 e = pack.get(b["id"], share=False)
-                lesson["blocks"][i] = {**b, "title": e.title, "text": e.text, "cite": e.cite(),
-                                       "mark": "internal" if e.restricted else "public"}
+                blocks[i] = {**b, "title": e.title, "text": e.text, "cite": e.cite(), "table": e.table,
+                             "mark": "internal" if e.restricted else "public"}
             elif b["type"] == "load_table":
-                lesson["blocks"][i] = _load_rows(b)
+                blocks[i] = _load_rows(b)
+            elif b["type"] == "capture":
+                blocks[i] = _capture(b, course, captures)
             elif b["type"] == "figure":
                 p = _find(b["src"], course, media)
                 if p is None:
@@ -102,6 +159,37 @@ def _resolve(course: Course, media: Path | None, svgs: list[str], pending: list[
                     b["data"] = _picture(p, b.get("crop"))
                     if p.suffix.lower() == ".svg":
                         svgs.append(p.read_text(encoding="utf-8"))
+    for w in course.data.get("walkthroughs", []):
+        _walkthrough(w, course, media, pending)
+
+
+def _walkthrough(w: dict, course: Course, media: Path | None, pending: list[str]) -> None:
+    """Replace the step-log reference with chapters of steps and their pictures."""
+    p = _find(w.pop("steplog"), course, media)
+    crop, crops = w.pop("crop", None), w.pop("crops", {})
+    w["chapters"] = []
+    if p is None:
+        pending.append(f"step log of walkthrough {w['id']}")
+        return
+    try:
+        log = steplog.load(p)
+    except (steplog.StepLogError, ValueError) as e:
+        raise CourseError(f"walkthrough {w['id']}: {e}") from None
+    for s in log["steps"]:
+        stage = s.get("stage") or "Steps"
+        if not w["chapters"] or w["chapters"][-1]["title"] != stage:
+            w["chapters"].append({"title": stage, "steps": []})
+        step = {"n": s["n"], "action": s["action"], "path": s.get("ui_path") or "", "why": s.get("why") or "", "notes": s.get("notes") or "",
+                "changes": [[c["param"], *("" if c.get(k) is None else str(c[k]) for k in ("from", "to"))] for c in s.get("verified_changes") or []],
+                "refs": [", ".join(x for x in (r["doc"], f"p. {r['page']}" if r.get("page") else "", r.get("section") or "") if x)
+                         for r in s.get("manual_refs") or []]}
+        name = (s.get("screens") or {}).get("after")
+        shot = _find(name, course, p.parent) if name else None
+        if shot:
+            step["data"] = _picture(shot, crops.get(str(s["n"]), crop))
+        else:
+            pending.append(f"{w['id']} step {s['n']}")
+        w["chapters"][-1]["steps"].append(step)
 
 
 def _payload(course: Course, edition: str, today: dt.date) -> dict:
@@ -112,7 +200,7 @@ def _payload(course: Course, edition: str, today: dt.date) -> dict:
         outline.append({"title": ref["title"], "id": next(ids) if "file" in ref else None})
     return {**{k: v for k, v in course.data.items() if k != "lessons"},
             "edition": edition, "built": today.isoformat(), "outline": outline, "lessons": course.lessons,
-            "labs": {"golden": golden(), "link": LINK_MBPS, "limit": nl.LINK_LIMIT}}
+            "labs": {"golden": golden(), "link": LINK_MBPS, "limit": nl.LINK_LIMIT, "test": golden_test_mode(), "sv": golden_sv()}}
 
 
 def _script_json(value) -> str:
@@ -140,9 +228,11 @@ def build(folder: str | Path, edition: str, out: str | Path, *, media: str | Pat
     if edition == "team":
         data = {k: payload.pop(k) for k in ("labs",)}
         payload = {**_without_pictures(payload, names), **data}
+    for w in payload.get("walkthroughs", []):
+        w.pop("approval", None)
     if edition != "mine":                      # file names are for the author
-        for lesson in payload["lessons"]:
-            for b in lesson["blocks"]:
+        for _, blocks in block_lists(Course(course.folder, payload, payload["lessons"])):
+            for b in blocks:
                 b.pop("src", None)
                 b.pop("approval", None)
     shell = _shell()
