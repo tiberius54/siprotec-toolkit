@@ -36,6 +36,8 @@
   knowledge share-check <folder>                  what must not leave our own use
   knowledge sv-load [F4800S2I4U4[:svID] ...] [--link 100] [--goose BYTES:MS]
                                                   SV/GOOSE bandwidth and streams per port (60 % rule)
+  knowledge fault-calc --z1 Z [--z2 Z] [--z0 Z] [--vf 1.0] [--zf 0] [--type all|3ph|slg|ll|llg] [--mva S --kv V]
+                                                  fault currents from sequence impedances (pu, e.g. j0.14 or 0.01+j0.2)
   setup-ai --client <claude-code|claude-desktop|codex|gemini|vscode|cursor|lmstudio|other> [--write]
                               connect an AI client to the toolkit's MCP server (and copy the workflow skills)
 """
@@ -299,6 +301,8 @@ def cmd_knowledge(argv: list[str]) -> int:
         return 0
     if sub == "sv-load":
         return _sv_load(rest)
+    if sub == "fault-calc":
+        return _fault_calc(rest)
     if sub == "export" and rest:
         internal = "--internal" in rest
         out = [a for a in rest if a != "--internal"][0]
@@ -348,6 +352,40 @@ def _sv_load(rest: list[str]) -> int:
         share = total / link
         print(f"  total {total:.3f} Mbit/s = {share:.1%} of {link:g} Mbit/s " + ("OK" if share <= limit else f"OVER the {limit:.0%} limit"))
         return 0 if share <= limit else 1
+    return 0
+
+
+def _fault_calc(rest: list[str]) -> int:
+    """siprotec knowledge fault-calc --z1 Z [--z2 Z] [--z0 Z] [--vf 1.0] [--zf 0] [--type all] [--mva S --kv V]"""
+    from siprotec_toolkit.core import fault_calc as fc
+
+    try:
+        z1 = fc.parse_complex(_opt(rest, "--z1", ""))
+        z2 = _opt(rest, "--z2", "")
+        z0 = _opt(rest, "--z0", "")
+        z2 = fc.parse_complex(z2) if z2 else None
+        z0 = fc.parse_complex(z0) if z0 else None
+        vf = fc.parse_complex(_opt(rest, "--vf", "1"))
+        zf = fc.parse_complex(_opt(rest, "--zf", "0"))
+        kind = _opt(rest, "--type", "all")
+        results = fc.all_faults(z1, z2, z0, vf, zf) if kind == "all" else [fc.shunt_fault(kind, z1, z2, z0, vf, zf)]
+    except (ValueError, ZeroDivisionError) as e:
+        print(f"fault-calc: {e}")
+        return 2
+    mva, kv = _opt(rest, "--mva", ""), _opt(rest, "--kv", "")
+    ib = fc.base_current(float(mva), float(kv)) if mva and kv else None
+    print(f"Vf {fc.fmt(vf)} pu, Z1 {fc.fmt(z1)}, Z2 {fc.fmt(z2 if z2 is not None else z1)}, "
+          f"Z0 {fc.fmt(z0) if z0 is not None else '-'}, Zf {fc.fmt(zf)}"
+          + (f", base {ib:.1f} A ({mva} MVA, {kv} kV)" if ib else ""))
+    for r in results:
+        print(f"\n  {r.name} ({r.kind})")
+        for lbl, vals in (("I0 I1 I2", r.seq_i), ("Ia Ib Ic", r.phase_i), ("Va Vb Vc", r.phase_v)):
+            cells = []
+            for v in vals:
+                m, a = fc.polar(v)
+                amps = f" = {m * ib:,.0f} A" if ib and lbl.startswith("I") else ""
+                cells.append(f"{m:.4f}∠{a:.1f}°{amps}")
+            print(f"    {lbl}: " + "   ".join(cells))
     return 0
 
 

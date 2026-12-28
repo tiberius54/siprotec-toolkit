@@ -1,5 +1,5 @@
 {
- "about": "Knowledge from Siemens documents marked Restricted (and the C2/C3-marked inbox notes), cleared for our own use by Matthew's Siemens team (2026-12-18, extended to the ResourceInbox files 2026-12-24). Leave this file out of anything shared outside our use.",
+ "about": "Knowledge from Siemens documents marked Restricted (and the C2/C3-marked inbox notes), cleared for our own use by Matthew's Siemens team (2026-12-18, extended to the ResourceInbox files 2026-12-24 and 2026-12-28). Leave this file out of anything shared outside our use.",
  "entries": [
   {"id": "sv.link_budget", "kind": "rule", "topic": "sv", "title": "SV load at most 55-60 % of a link",
    "text": "Plan SV streams to use at most 55 to 60 % of a link's bandwidth, leaving room for GOOSE, PTP, MMS and testing.",
@@ -152,6 +152,22 @@
   {"id": "eng.offer_checklist", "kind": "procedure", "topic": "engineering", "title": "Decisions to make before engineering a digital substation",
    "text": "Greenfield/brownfield, AIS/GIS, conventional/LPIT/mixed; process and station bus separate or combined; PRP (default) or HSR; how process bus reaches the station bus (direct, via firewall, isolated); MU scope (primary supplier or us), standalone or integrated MU, single or multi-bay, Siemens or third-party MUs; separate or combined MU+protection, stream redundancy; PTP source (SIPROTEC GMC, external GNSS, MPLS BC); busbar protection type; test kits (protection test set, station overview, network analyzer).",
    "source": {"doc": "PA-SOL Guideline for Offer Preparation and Project Execution V1.1", "page": 11, "section": "Sales Phase Step 3"},
-   "tags": ["offer", "architecture", "checklist"]}
+   "tags": ["offer", "architecture", "checklist"]},
+  {"id": "prot.busbar_functions", "kind": "fact", "topic": "protection", "title": "Functions in a busbar protection relay",
+   "text": "Busbar differential (bus zone and check zone, Kirchhoff's current law; also trips a zone on external trips without current, e.g. GIS gas compartment), circuit-breaker failure (re-trip local, then trip the whole zone), end-fault protection (the zone between CT and an open breaker; blocked again before the breaker closes), and differential current supervision (setting 'alarm only' or 'block' for the duration). Devices: 7SS52, 7SS85.",
+   "source": {"doc": "Protection training (Siemens slides, Restricted)", "page": 12, "section": "Busbar protection relay"},
+   "tags": ["7SS85", "busbar", "CBF", "end fault", "check zone"]},
+  {"id": "prot.distance_zones", "kind": "fact", "topic": "protection", "title": "Typical distance zone reaches (training values)",
+   "text": "Z1 forward 80 % of the line; Z2 forward 100 % + 20 % of the adjacent line; Z3 forward 100 % + 100 % of the adjacent line; Z4 reverse 20 %. Teleprotection gives undelayed tripping over 100 % of the line. Utilities use their own philosophy, so check the setting sheet before using these.",
+   "source": {"doc": "Protection training (Siemens slides, Restricted)", "page": 35, "section": "Distance protection"},
+   "tags": ["21", "distance", "zones", "teleprotection"]},
+  {"id": "prot.ar_sync", "kind": "fact", "topic": "protection", "title": "SIPROTEC auto-reclose and synchrocheck scope",
+   "text": "The auto-reclose function allows up to 8 reclose cycles, each with its own parameters, started by selected pickups and operates (e.g. Z1/Z1B); Z2-Z4, SOTF, backup earth fault and overvoltage operates are normally set to block it. Synchrocheck has up to 6 stages that can run in parallel with different parameters.",
+   "source": {"doc": "Protection training (Siemens slides, Restricted)", "page": 46, "section": "Bay control unit relay"},
+   "tags": ["79", "25", "auto-reclose", "synchrocheck"]},
+  {"id": "prot.sequence_networks", "kind": "procedure", "topic": "protection", "title": "Connect sequence networks for a fault",
+   "text": "3-phase: positive network only, I1 = Vf/(Z1+Zf). Phase-to-ground: Z1, Z2, Z0 in series, I0 = I1 = I2 = Vf/(Z1+Z2+Z0+3Zf), fault current 3 I0. Phase-to-phase: Z1 and Z2 in parallel connection, I1 = -I2 = Vf/(Z1+Z2+Zf). Double phase-to-ground: Z2 in parallel with Z0+3Zf. During a ground fault the healthy phase voltages can exceed the pre-fault voltage (neutral shift).",
+   "source": {"doc": "Tab 6 Symmetrical Components and Fault Analysis (Siemens Grid Software course, Restricted)", "page": 72, "section": "Summary"},
+   "tags": ["symmetrical components", "fault calculation", "neutral shift"], "check": "siprotec knowledge fault-calc"}
  ]
 }
