@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 226" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1b1b2b">
+<rect width="800" height="226" fill="#ffffff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#007a7a"/></marker><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3222a"/></marker></defs>
+<rect x="14" y="40" width="112" height="64" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="70.0" y="69.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">CT and VT</text><text x="70.0" y="89.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">ratio, polarity</text>
+<path d="M126 72H143" fill="none" stroke="#007a7a" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="145" y="40" width="112" height="64" rx="6" fill="#e5f5f5" stroke="#000028" stroke-width="1.5"/><text x="201.0" y="69.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Merging unit</text><text x="201.0" y="89.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">inputs, clock</text>
+<path d="M257 72H274" fill="none" stroke="#007a7a" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="276" y="40" width="112" height="64" rx="6" fill="#e5f5f5" stroke="#000028" stroke-width="1.5"/><text x="332.0" y="69.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Network</text><text x="332.0" y="89.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">both paths</text>
+<path d="M388 72H405" fill="none" stroke="#007a7a" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="407" y="40" width="112" height="64" rx="6" fill="#e5f5f5" stroke="#000028" stroke-width="1.5"/><text x="463.0" y="69.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Relay</text><text x="463.0" y="89.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">stream accepted</text>
+<path d="M519 72H536" fill="none" stroke="#007a7a" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="538" y="40" width="112" height="64" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="594.0" y="69.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Trip</text><text x="594.0" y="89.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">GOOSE back</text>
+<path d="M650 72H667" fill="none" stroke="#007a7a" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="669" y="40" width="112" height="64" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="725.0" y="69.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Breaker</text><text x="725.0" y="89.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">opens</text>
+<path d="M145 126V136H519V126" fill="none" stroke="#000028" stroke-width="1.5"/>
+<text x="332.0" y="156" font-size="13.5" text-anchor="middle" font-weight="400" fill="#1b1b2b">inject current at the merging unit, read it at the relay</text>
+<path d="M538 126V136H781V126" fill="none" stroke="#000028" stroke-width="1.5"/>
+<text x="659.5" y="156" font-size="13.5" text-anchor="middle" font-weight="400" fill="#1b1b2b">trip once, watch the breaker</text>
+<path d="M14 180V190H781V180" fill="none" stroke="#000028" stroke-width="1.5"/>
+<text x="397.5" y="210" font-size="13.5" text-anchor="middle" font-weight="400" fill="#1b1b2b">the last test covers the whole chain</text>
+</svg>

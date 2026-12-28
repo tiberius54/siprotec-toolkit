@@ -1,0 +1,29 @@
+{
+ "id": "test-and-simulation",
+ "mark": "public",
+ "title": "Test mode and simulation",
+ "summary": "In a process bus bay you cannot isolate a relay by pulling a test plug. Two switches in software replace it: one picks the message, the other decides what the relay does with it. Mixing them up can trip a breaker.",
+ "minutes": 25,
+ "goals": [
+  "Tell Test mode from simulation",
+  "Predict whether a message is used and whether a contact operates",
+  "Switch into and out of a test in a safe order"
+ ],
+ "blocks": [
+  {"type": "figure", "mark": "public", "kind": "own", "src": "test-sim.svg", "alt": "A real and a simulated message reach the relay input, where simulation picks one. The relay function then acts depending on its mode", "caption": "Two separate questions: which message, and then what happens."},
+  {"type": "text", "mark": "public", "md": "## Simulation picks the message\n\nA test set publishes a copy of the real stream or GOOSE, with the same name and address and with the **simulation bit** set. The relay normally ignores such a copy. Once **simulation** is turned on in the relay, it takes the simulated copy as soon as one arrives, and drops the real one. Messages without a simulated copy stay real.\n\nWhen the test set stops, do not count on the relay going back to the real message by itself. Turn simulation off."},
+  {"type": "text", "mark": "public", "md": "## Test mode decides what happens\n\nThe **mode** of the relay decides which data counts as valid and whether outputs operate. A device in Test also marks everything it sends with the **test flag**, so that receivers in normal operation do not act on it."},
+  {"type": "rule", "id": "test.mod_beh_table"},
+  {"type": "lab", "mark": "public", "id": "test-mode"},
+  {"type": "check", "mark": "public", "q": "The relay is On. Simulation is on. The test set sends a trip without the test flag. What happens at the breaker?", "options": ["It trips", "Nothing, because the message is simulated", "Nothing, because the test flag is missing", "The relay switches to Test by itself"], "answer": 0, "why": "Simulation only picks the message. The relay is On, the data is valid, and the output operates. This is the most expensive mistake in this lesson."},
+  {"type": "rule", "id": "test.order"},
+  {"type": "example", "mark": "public", "title": "a safe order", "steps": ["Write down the starting state of the relay and the merging unit", "Put the relay in **Test/relay blocked** and check that the indication shows it", "Turn **simulation on**", "Test, and read the results as GOOSE with the test flag", "Turn **simulation off**", "Switch **Test off**, and compare with the starting state"], "result": "First in, last out: Test surrounds simulation, so no simulated message ever meets a relay in normal operation."},
+  {"type": "text", "mark": "public", "md": "## Sampled values: both sides must agree\n\nFor sampled values the relay also compares its own mode with that of the merging unit."},
+  {"type": "rule", "id": "test.sv_beh_mismatch"},
+  {"type": "check", "mark": "public", "q": "You put only the merging unit in Test, to check its inputs. The relay stays On. What happens to the relay's protection?", "options": ["The functions that use the stream stop working and an alarm appears", "Nothing, sampled values have no test flag", "It trips", "It uses the last good sample until you finish"], "answer": 0, "why": "The relay sees a test state that differs from its own and stops using the stream. Plan the test as an outage of that protection, also for other devices that subscribe to the same merging unit."},
+  {"type": "rule", "id": "test.levels"},
+  {"type": "rule", "id": "test.support_settings"},
+  {"type": "note", "mark": "public", "minutes": 6, "md": "Let people argue lab task 2 before anyone presses a button. Then ask what a second line of defence would be: a locked output, an opened isolating link, or an agreed hold point."},
+  {"type": "takeaway", "mark": "public", "id": "test-1", "prompt": "How do you isolate a relay for testing today? Which of those steps would still protect you if the trip travelled by GOOSE?"}
+ ]
+}

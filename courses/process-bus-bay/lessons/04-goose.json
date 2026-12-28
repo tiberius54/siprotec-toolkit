@@ -1,0 +1,28 @@
+{
+ "id": "goose",
+ "mark": "public",
+ "title": "GOOSE between relay and merging unit",
+ "summary": "The relay can only trip if its GOOSE arrives, and it only knows the breaker position if the merging unit's GOOSE arrives. Learn to read the two numbers that tell you whether it did.",
+ "minutes": 25,
+ "goals": [
+  "Name the signals that travel in each direction",
+  "Read state and sequence numbers in a capture",
+  "Use the supervision code to find why a message is not accepted"
+ ],
+ "blocks": [
+  {"type": "figure", "mark": "public", "kind": "own", "src": "goose-pair.svg", "alt": "The 6MU85 sends breaker position and trip circuit health to the 7SX85, and the 7SX85 sends trip and close commands back", "caption": "Both devices publish, and both subscribe."},
+  {"type": "text", "mark": "public", "md": "## Two directions, two datasets\n\nThe signals a device publishes together form a **dataset**. In the training bay:\n\n- The merging unit publishes the breaker position, the trip circuit monitor and the trip coil monitor.\n- The relay publishes the trip command and the close command.\n\nEach signal travels with its **quality**. Connect the value and the quality. Without the quality, the receiver cannot tell a real “open” from a value sent by a device in Test."},
+  {"type": "text", "mark": "public", "md": "## Nobody acknowledges a GOOSE\n\nThe publisher never learns whether a message arrived. It repeats it instead: quickly after a change, then more and more slowly, down to a steady heartbeat. Two counters let the receiver follow:\n\n- The **state number** goes up by 1 when a value changes.\n- The **sequence number** goes up by 1 with every repeat, and starts at 0 after a change."},
+  {"type": "figure", "mark": "public", "kind": "own", "src": "goose-repeat.svg", "alt": "A time line with GOOSE messages: slow before the breaker opens, rapid just after, then slow again. State number 4 becomes 5 at the change", "caption": "One breaker operation as it appears on the network."},
+  {"type": "example", "mark": "public", "title": "read a capture", "steps": ["You see these numbers: 4/17, 4/18, 5/0, 5/1, 5/3, 5/4", "4 to 5: **one change of state**, and its first message 5/0 was captured", "5/1 to 5/3: **5/2 is missing**, so one repeat was lost", "The receiver already had the new state from 5/0"], "result": "The trip or position got through. The lost repeat is still a finding, because a healthy network loses none."},
+  {"type": "check", "mark": "public", "q": "A capture shows 7/203, 7/204, 9/0, 9/1. What happened?", "options": ["The state changed twice, and every message of state 8 was missed", "One repeat was lost", "The publisher restarted", "Nothing unusual, state numbers skip by design"], "answer": 0, "why": "State 8 existed, but the receiver never saw it. If state 8 was a short trip pulse, the breaker may not have been told. This is much more serious than a lost repeat. A restart would begin counting again from a low number."},
+  {"type": "text", "mark": "public", "md": "## When the messages stop\n\nEvery GOOSE says how long the receiver may wait for the next one: the **time allowed to live**. If that time passes, the receiver marks the signals as invalid and applies its fallback. You choose the fallback for each input, for example “keep the last value” or “assume a safe state”. Agree on it before commissioning, because it decides what interlocking does during a network fault."},
+  {"type": "text", "mark": "public", "md": "## Why a message is not accepted\n\nA GOOSE can reach the port and still be refused. The receiver compares it with what its station file promised: name, dataset, number of entries and **configuration revision** (confRev). The revision goes up when the dataset changes, so a mismatch means that the two devices were loaded from different versions."},
+  {"type": "rule", "id": "goose.diagerr"},
+  {"type": "check", "mark": "public", "q": "The supervision shows code 2 for the merging unit's GOOSE. What is the most likely story?", "options": ["The station file changed and only one of the two devices was loaded again", "The fibre is broken", "The breaker is in an intermediate position", "The merging unit lost its time source"], "answer": 0, "why": "Code 2 is a revision mismatch: the message arrives, but it belongs to another version of the dataset. A broken fibre would show no messages at all, which is code 1."},
+  {"type": "rule", "id": "goose.supervision_enable"},
+  {"type": "text", "mark": "internal", "editions": ["mine", "team"], "md": "## In DIGSI 5\n\nThe datasets and subscriptions are drawn in the IEC 61850 System Configurator, on the GOOSE page. See steps 32 and 33 of the 6MU85 walkthrough and steps 36 and 38 of the 7SX85 walkthrough.\n\nTwo traps from building this bay:\n\n- The relay needs **external signals** as landing places (RxPos1, TCircM, TCoilM). Create them before the station file, or there is nothing to drop the connection on.\n- An import of an edited device file can clear the supervision references. Read the line “Check for unused supervision (LGOS/LSVS)” after every import."},
+  {"type": "note", "mark": "public", "minutes": 4, "md": "Write a sequence of state and sequence numbers on the board and let the group call out what happened. Include a restart: 12/88, 12/89, 1/1."},
+  {"type": "takeaway", "mark": "public", "id": "goose-1", "prompt": "For a trip signal that you know: what should the receiver assume when the messages stop, and who decided that?"}
+ ]
+}

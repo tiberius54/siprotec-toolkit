@@ -18,7 +18,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from siprotec_toolkit.courses.model import Course, iter_items
+from siprotec_toolkit.courses.model import MARKED, Course, block_lists, iter_items
 from siprotec_toolkit.knowledge import pack
 
 EDITIONS = ("mine", "team", "customer")
@@ -44,11 +44,11 @@ def select(course: Course, edition: str) -> Course:
     if edition not in EDITIONS:
         raise ValueError(f"edition must be one of {', '.join(EDITIONS)}")
     c = copy.deepcopy(course)
-    for lesson in c.lessons:
-        lesson["blocks"] = [b for b in lesson["blocks"] if _kept(b, edition)]
-    for key in ("quiz", "cards", "glossary"):
+    for key in MARKED:
         if key in c.data:
             c.data[key] = [x for x in c.data[key] if _kept(x, edition)]
+    for _, blocks in block_lists(c):
+        blocks[:] = [b for b in blocks if _kept(b, edition)]
     return c
 
 
@@ -71,6 +71,8 @@ def problems(selected: Course, edition: str, names: dict[str, str] | None) -> li
             why = "internal rule" if item.get("type") == "rule" else (
                 "marked internal" if item.get("mark") == "internal" else "no mark, so treated as internal")
             out.append(f"{where}: {why}")
+        if "steplog" in item and not item.get("approval"):
+            out.append(f"{where}: DIGSI screenshots without a recorded approval")
         if item.get("type") == "figure" and item["kind"] != "own" and not item.get("approval"):
             out.append(f"{where}: {item['kind']} picture {item['src']} has no recorded approval")
     return out

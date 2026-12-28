@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 440" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1b1b2b">
+<rect width="800" height="440" fill="#ffffff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#007a7a"/></marker><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3222a"/></marker></defs>
+<rect x="300" y="16" width="200" height="56" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="400.0" y="41.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Station network</text><text x="400.0" y="61.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">control system, engineering PC</text>
+<rect x="40" y="130" width="300" height="130" rx="6" fill="#f7fafa" stroke="#000028" stroke-width="1.5"/>
+<rect x="460" y="130" width="300" height="130" rx="6" fill="#f7fafa" stroke="#000028" stroke-width="1.5"/>
+<text x="190" y="158" font-size="16" text-anchor="middle" font-weight="600" fill="#1b1b2b">6MU85 merging unit</text>
+<text x="552" y="158" font-size="16" text-anchor="middle" font-weight="600" fill="#1b1b2b">7SX85 relay</text>
+<rect x="60" y="176" width="70" height="46" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="95.0" y="196.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">J</text><text x="95.0" y="216.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">service</text>
+<rect x="200" y="176" width="120" height="46" rx="6" fill="#e5f5f5" stroke="#000028" stroke-width="1.5"/><text x="260.0" y="196.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">F</text><text x="260.0" y="216.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">process bus</text>
+<rect x="480" y="176" width="120" height="46" rx="6" fill="#e5f5f5" stroke="#000028" stroke-width="1.5"/><text x="540.0" y="196.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">F</text><text x="540.0" y="216.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">process bus</text>
+<rect x="620" y="176" width="60" height="46" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="650.0" y="196.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">E</text><text x="650.0" y="216.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">station</text>
+<rect x="690" y="176" width="56" height="46" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="718.0" y="196.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">J</text><text x="718.0" y="216.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">service</text>
+<path d="M650 174V100H508V46H502" fill="none" stroke="#000028" stroke-width="2"/>
+<path d="M260 222V312H372" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M260 222V372H372" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M540 222V312H428" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M540 222V372H428" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<rect x="374" y="292" width="52" height="40" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="400.0" y="317.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">A</text>
+<rect x="374" y="352" width="52" height="40" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="400.0" y="377.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">B</text>
+<text x="400" y="284" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">two PRP networks</text>
+<text x="244" y="342" font-size="13" text-anchor="end" font-weight="400" fill="#1b1b2b">values and</text>
+<text x="244" y="360" font-size="13" text-anchor="end" font-weight="400" fill="#1b1b2b">positions out</text>
+<text x="556" y="342" font-size="13" text-anchor="start" font-weight="400" fill="#1b1b2b">trips and</text>
+<text x="556" y="360" font-size="13" text-anchor="start" font-weight="400" fill="#1b1b2b">commands out</text>
+<text x="400" y="424" font-size="13" text-anchor="middle" font-weight="400" fill="#5a5c6b">Port letters are the slots of this training bay. Yours depend on where the modules sit.</text>
+</svg>

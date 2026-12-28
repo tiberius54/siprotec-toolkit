@@ -5,12 +5,14 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import make_case_capture
+import netgen as ng
 import pytest
 
 from siprotec_toolkit.__main__ import main
 from siprotec_toolkit.core import network_load as nl
+from siprotec_toolkit.core import time_error as te
 from siprotec_toolkit.courses import build as cb
-from siprotec_toolkit.courses import editions as ed
 from siprotec_toolkit.courses import model
 from siprotec_toolkit.knowledge import pack
 
@@ -163,8 +165,48 @@ def test_pilot_customer_page_is_clean(tmp_path):
     assert "approval" not in json.dumps(p) and ".svg" not in json.dumps(p)
 
 
+def pilot_lesson(name):
+    return next(x for x in model.load(PILOT).lessons if x["id"] == name)
+
+
+def test_pilot_is_complete(tmp_path):
+    c = model.load(PILOT)
+    assert len(c.lessons) == 8 and len(c.data["quiz"]) >= 25
+    asked = {q["lesson"] for q in c.data["quiz"]}
+    assert asked == {x["id"] for x in c.lessons}
+
+
+def test_time_error_example_matches_core():
+    ex = json.dumps(next(b for b in pilot_lesson("time-sync")["blocks"] if b["type"] == "example"), ensure_ascii=False)
+    assert f"{te.angle_deg(1e-3, 60):.1f}°" in ex and f"**{te.false_diff_share(1e-3, 60):.2f}**" in ex
+    assert f"**{te.angle_deg(4e-6, 60):.2f}°**" in ex and te.false_diff_share(4e-6, 60) < 0.002
+
+
+def test_joined_network_example_matches_core():
+    ex = json.dumps(next(b for b in pilot_lesson("prp")["blocks"] if b["type"] == "example"), ensure_ascii=False)
+    m = nl.sv_mbps(4800, 1, 8)
+    assert f"{6 * m:.1f} Mbit/s" in ex and f"{12 * m:.1f} Mbit/s" in ex
+
+
+def test_case_capture_is_the_generated_one(tmp_path):
+    ng.write_pcapng(tmp_path / "c.pcapng", make_case_capture.frames())
+    assert (tmp_path / "c.pcapng").read_bytes() == make_case_capture.OUT.read_bytes()
+
+
+def test_case_shows_what_the_toolkit_finds(tmp_path):
+    p = payload(cb.build(PILOT, "customer", tmp_path / "o.html", names={}).path)
+    case = p["cases"][0]
+    tables = [b for b in case["evidence"] if b.get("head")]
+    assert ["MU1_BAY1", "Sampled values", "1920", "0", "2", "8", "1", "0200000000f00001"] in tables[1]["rows"]
+    assert ["MU1_BAY1", "Sampled values", "1"] in tables[3]["rows"]
+    found = next(b for b in case["after"] if b.get("head"))["rows"]
+    assert [(f[0], f[1]) for f in found] == [("error", "SCD"), ("warning", "PTP")]
+    assert "confRev [2], SCD says 1" in found[0][3] and "TT " not in json.dumps(found)
+    assert "pcapng" not in json.dumps(p)
+
+
 def test_worked_example_matches_core():
-    lesson = model.load(PILOT).lessons[0]
+    lesson = pilot_lesson("sampled-values")
     ex = json.dumps(next(b for b in lesson["blocks"] if b["type"] == "example"), ensure_ascii=False)
     m = nl.sv_mbps(4800, 1, 8)
     assert f"{nl.sv_frame_bytes(8)} bytes" in ex and f"{m:.2f} Mbit/s" in ex
@@ -185,11 +227,66 @@ def test_lab_formula_matches_core():
         assert n == nl.streams_per_link(want)
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_test_mode_lab_matches_core():
+    js = ("const L=require(process.argv[1]);const [t,s]=JSON.parse(process.argv[2]);t[7][7]=!!t[7][7];"
+          "const ok=L.testCheck(t,s);t[7][7]=!t[7][7];console.log(ok, L.testCheck(t,s))")
+    got = subprocess.run(["node", "-e", js, str(cb.HERE / "labs.js"), json.dumps([cb.golden_test_mode(), cb.golden_sv()])],
+                         capture_output=True, text=True, check=True).stdout.split()
+    assert got == ["true", "false"]
+
+
+# ---- walkthrough
+
+WALK = {"id": "w", "title": "W", "summary": "S", "steplog": "w/steplog.json"}
+
+
+def walk_media(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    m = tmp_path / "media" / "w"
+    m.mkdir(parents=True)
+    shutil.copy(ROOT / "tests" / "fixtures" / "example_steplog.json", m / "steplog.json")
+    log = json.loads((m / "steplog.json").read_text(encoding="utf-8"))
+    name = "screens/001.png"
+    log["steps"][0]["screens"] = {"after": name}
+    (m / "steplog.json").write_text(json.dumps(log), encoding="utf-8")
+    (m / name).parent.mkdir(exist_ok=True, parents=True)
+    Image.new("RGB", (800, 600), "white").save(m / name)
+    return m.parent, log
+
+
+def test_walkthrough_pages_come_from_the_step_log(tmp_path):
+    media, log = walk_media(tmp_path)
+    r = cb.build(make(tmp_path, [TEXT], walkthroughs=[{**WALK, "crop": [0, 50, 800, 500]}]), "mine", tmp_path / "o.html", media=media)
+    steps = [s for c in payload(r.path)["walkthroughs"][0]["chapters"] for s in c["steps"]]
+    assert [s["n"] for s in steps] == [s["n"] for s in log["steps"]]
+    assert steps[0]["data"].startswith("data:image/webp") and steps[0]["action"] == log["steps"][0]["action"]
+    assert len(r.pending) == sum("data" not in s for s in steps)
+
+
+def test_walkthrough_without_a_step_log_is_pending(tmp_path):
+    r = cb.build(make(tmp_path, [TEXT], walkthroughs=[WALK]), "mine", tmp_path / "o.html", media=tmp_path)
+    assert r.pending == ["step log of walkthrough w"]
+
+
+@pytest.mark.parametrize("mark,word", [("internal", "marked internal"), ("public", "without a recorded approval")])
+def test_customer_refuses_a_walkthrough(tmp_path, mark, word):
+    with pytest.raises(cb.EditionRefused, match=word):
+        cb.build(make(tmp_path, [TEXT], walkthroughs=[{**WALK, "mark": mark}]), "customer", tmp_path / "o.html", names={})
+
+
+def test_customer_refuses_internal_case_evidence(tmp_path):
+    case = {"id": "c", "mark": "public", "title": "C", "summary": "S", "minutes": 5, "evidence": [TEXT, {**TEXT, "mark": "internal"}],
+            "questions": [{"q": "q", "options": ["a", "b"], "answer": 0, "why": "w"}], "after": [TEXT]}
+    with pytest.raises(cb.EditionRefused, match="case c evidence block 2"):
+        cb.build(make(tmp_path, [TEXT], cases=[case]), "customer", tmp_path / "o.html", names={})
+
+
 # ---- command line
 
 def test_cli(tmp_path, capsys):
     assert main(["course", "check", str(PILOT)]) == 0
-    assert "1 of 8 lessons" in capsys.readouterr().out
+    assert "8 of 8 lessons" in capsys.readouterr().out
     names = tmp_path / "n.json"
     names.write_text("{}")
     assert main(["course", "build", str(PILOT), "--edition", "customer", "--names", str(names), "--out", str(tmp_path / "o.html")]) == 0

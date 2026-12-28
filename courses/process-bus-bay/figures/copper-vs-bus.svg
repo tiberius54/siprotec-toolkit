@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 334" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1b1b2b">
+<rect width="800" height="334" fill="#ffffff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#007a7a"/></marker><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3222a"/></marker></defs>
+<text x="24" y="32" font-size="16" text-anchor="start" font-weight="600" fill="#1b1b2b">Conventional bay</text>
+<rect x="24" y="52" width="150" height="70" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="99.0" y="84.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">CTs, VTs, breaker</text><text x="99.0" y="104.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">switchyard</text>
+<rect x="626" y="52" width="150" height="70" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="701.0" y="84.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Relay</text><text x="701.0" y="104.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">control room</text>
+<path d="M174 64H626" fill="none" stroke="#000028" stroke-width="2"/>
+<path d="M174 76H626" fill="none" stroke="#000028" stroke-width="2"/>
+<path d="M174 88H626" fill="none" stroke="#000028" stroke-width="2"/>
+<path d="M174 100H626" fill="none" stroke="#000028" stroke-width="2"/>
+<path d="M174 112H626" fill="none" stroke="#000028" stroke-width="2"/>
+<rect x="318" y="126" width="164" height="22" fill="#ffffff"/>
+<text x="400" y="142" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">many copper cables, up to hundreds of metres</text>
+<path d="M24 172H776" stroke="#d9dbe0"/>
+<text x="24" y="204" font-size="16" text-anchor="start" font-weight="600" fill="#1b1b2b">Process bus bay</text>
+<rect x="24" y="224" width="150" height="70" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="99.0" y="256.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">CTs, VTs, breaker</text><text x="99.0" y="276.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">switchyard</text>
+<rect x="236" y="224" width="130" height="70" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="301.0" y="256.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Merging unit</text><text x="301.0" y="276.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">in the switchyard</text>
+<rect x="452" y="224" width="96" height="70" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="500.0" y="256.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Network</text><text x="500.0" y="276.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">switches</text>
+<rect x="626" y="224" width="150" height="70" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="701.0" y="256.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Relay</text><text x="701.0" y="276.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">control room</text>
+<path d="M174 240H236" fill="none" stroke="#000028" stroke-width="2"/>
+<path d="M174 250H236" fill="none" stroke="#000028" stroke-width="2"/>
+<path d="M174 260H236" fill="none" stroke="#000028" stroke-width="2"/>
+<path d="M174 270H236" fill="none" stroke="#000028" stroke-width="2"/>
+<path d="M174 280H236" fill="none" stroke="#000028" stroke-width="2"/>
+<text x="205" y="312" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">short copper</text>
+<path d="M366 246H450" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M548 246H624" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M624 274H550" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<path d="M452 274H368" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<text x="496" y="316" font-size="13" text-anchor="middle" font-weight="400" fill="#005f5f">fibre: measurements and positions one way, trips the other</text>
+</svg>

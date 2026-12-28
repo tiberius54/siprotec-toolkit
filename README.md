@@ -237,6 +237,10 @@ excerpt or photo has no `approval` text, or if the finished page contains a bloc
 from an internal rule. To leave an item out of an edition on purpose, list the others in its
 `editions`. The check cannot read text inside screenshots: look at each one before a page goes out.
 
+A course can also hold walkthroughs, made from a step log and its screenshots, and cases, where the
+learner reads evidence, commits to an answer and then sees what `core/capture_checks.py` finds in the
+same capture. Walkthroughs show DIGSI screens, so a customer edition refuses them without a recorded approval.
+
 Screenshots live in `data/courses/<id>/media/`; a missing one shows as pending. Lab formulas in
 `courses/labs.js` are tested against `core/`. Pictures need `pip install -e .[courses]`.
 

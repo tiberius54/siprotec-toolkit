@@ -6,6 +6,7 @@
     "mark": {"enum": ["public", "internal"]},
     "editions": {"type": "array", "items": {"enum": ["mine", "team", "customer"]}, "minItems": 1, "uniqueItems": true},
     "str": {"type": "string", "minLength": 1},
+    "crop": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4},
     "choice": {
       "required": ["q", "options", "answer", "why"],
       "properties": {
@@ -19,7 +20,7 @@
       "type": "object",
       "required": ["type"],
       "properties": {
-        "type": {"enum": ["text", "figure", "example", "table", "load_table", "check", "lab", "rule", "takeaway", "note"]},
+        "type": {"enum": ["text", "figure", "example", "table", "load_table", "check", "lab", "rule", "takeaway", "note", "capture"]},
         "mark": {"$ref": "#/$defs/mark"},
         "editions": {"$ref": "#/$defs/editions"}
       },
@@ -30,7 +31,8 @@
         {"if": {"properties": {"type": {"const": "table"}}}, "then": {"required": ["head", "rows"]}},
         {"if": {"properties": {"type": {"const": "load_table"}}}, "then": {"required": ["rates"]}},
         {"if": {"properties": {"type": {"const": "check"}}}, "then": {"$ref": "#/$defs/choice"}},
-        {"if": {"properties": {"type": {"const": "lab"}}}, "then": {"required": ["id"], "properties": {"id": {"enum": ["port-load"]}}}},
+        {"if": {"properties": {"type": {"const": "lab"}}}, "then": {"required": ["id"], "properties": {"id": {"enum": ["port-load", "test-mode"]}}}},
+        {"if": {"properties": {"type": {"const": "capture"}}}, "then": {"required": ["file", "scd", "show"], "properties": {"show": {"enum": ["streams", "clock", "station", "findings"]}}}},
         {"if": {"properties": {"type": {"const": "rule"}}}, "then": {"required": ["id"]}},
         {"if": {"properties": {"type": {"const": "takeaway"}}}, "then": {"required": ["id", "prompt"]}},
         {"if": {"properties": {"type": {"const": "figure"}}}, "then": {
@@ -38,7 +40,7 @@
           "properties": {
             "kind": {"enum": ["own", "digsi", "manual", "photo"]},
             "approval": {"$ref": "#/$defs/str"},
-            "crop": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4}
+            "crop": {"$ref": "#/$defs/crop"}
           }}}
       ]
     },
@@ -70,6 +72,14 @@
           "properties": {"title": {"$ref": "#/$defs/str"}, "file": {"$ref": "#/$defs/str"}}}},
         "quiz": {"type": "array", "items": {"allOf": [{"$ref": "#/$defs/marked"}, {"$ref": "#/$defs/choice"}], "required": ["id", "lesson"]}},
         "cards": {"type": "array", "items": {"allOf": [{"$ref": "#/$defs/marked"}], "required": ["id", "front", "back"]}},
+        "walkthroughs": {"type": "array", "items": {"allOf": [{"$ref": "#/$defs/marked"}], "required": ["id", "title", "summary", "steplog"], "properties": {
+          "id": {"$ref": "#/$defs/str"}, "steplog": {"$ref": "#/$defs/str"}, "crop": {"$ref": "#/$defs/crop"},
+          "crops": {"type": "object", "additionalProperties": {"$ref": "#/$defs/crop"}}}}},
+        "cases": {"type": "array", "items": {"allOf": [{"$ref": "#/$defs/marked"}], "required": ["id", "title", "summary", "minutes", "evidence", "questions", "after"], "properties": {
+          "id": {"$ref": "#/$defs/str"},
+          "evidence": {"type": "array", "items": {"$ref": "#/$defs/block"}, "minItems": 1},
+          "questions": {"type": "array", "items": {"$ref": "#/$defs/choice"}, "minItems": 1},
+          "after": {"type": "array", "items": {"$ref": "#/$defs/block"}}}}},
         "glossary": {"type": "array", "items": {"allOf": [{"$ref": "#/$defs/marked"}], "required": ["term", "text"]}}
       }
     }

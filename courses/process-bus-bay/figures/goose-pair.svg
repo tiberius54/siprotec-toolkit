@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 274" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1b1b2b">
+<rect width="800" height="274" fill="#ffffff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#007a7a"/></marker><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3222a"/></marker></defs>
+<rect x="30" y="60" width="200" height="120" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="130.0" y="117.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">6MU85</text><text x="130.0" y="137.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">merging unit</text>
+<rect x="570" y="60" width="200" height="120" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="670.0" y="117.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">7SX85</text><text x="670.0" y="137.0" font-size="13" text-anchor="middle" font-weight="400" fill="#1b1b2b">relay</text>
+<path d="M230 92H568" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<text x="400" y="82" font-size="13.5" text-anchor="middle" font-weight="400" fill="#1b1b2b">breaker position, trip circuit and coil health</text>
+<path d="M570 148H232" fill="none" stroke="#007a7a" stroke-width="3" marker-end="url(#a)"/>
+<text x="400" y="170" font-size="13.5" text-anchor="middle" font-weight="400" fill="#1b1b2b">trip and close commands</text>
+<rect x="30" y="214" width="200" height="44" rx="6" fill="#ffffff" stroke="#000028" stroke-width="1.5"/><text x="130.0" y="241.0" font-size="15" text-anchor="middle" font-weight="600" fill="#1b1b2b">Breaker coils, contacts</text>
+<path d="M130 180V212" fill="none" stroke="#000028" stroke-width="2"/>
+</svg>

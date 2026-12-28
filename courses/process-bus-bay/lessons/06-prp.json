@@ -1,0 +1,26 @@
+{
+ "id": "prp",
+ "mark": "public",
+ "title": "PRP: two networks and their wiring mistakes",
+ "summary": "PRP lets a whole network fail without losing a single sample. It can also hide a fault for months. Learn what it protects against, and how the two classic wiring mistakes show themselves.",
+ "minutes": 20,
+ "goals": [
+  "Explain how PRP avoids any switching time",
+  "Predict what a swapped fibre and a bridge between the networks do",
+  "Test both networks so that a hidden fault cannot stay hidden"
+ ],
+ "blocks": [
+  {"type": "text", "mark": "public", "md": "## Two copies, first one wins\n\nA PRP device sends every frame twice, over two separate networks, **LAN A** and **LAN B**. It adds a short trailer with a sequence number and the letter of the network. The receiver keeps the first copy and throws the second away.\n\nNothing has to switch over when a network fails. The other copy was already on its way. That is why PRP suits sampled values, where a pause of a few milliseconds already matters."},
+  {"type": "check", "mark": "public", "q": "LAN A fails completely during a fault in the bay. What does the relay notice in its measured values?", "options": ["Nothing, every sample still arrives over LAN B", "A gap while the network switches over", "Half of the samples are missing", "The currents drop to half"], "answer": 0, "why": "Both networks carry the complete stream all the time. There is no switchover, so there is no gap. The relay should raise an alarm about LAN A, but its measurements are whole."},
+  {"type": "figure", "mark": "public", "kind": "own", "src": "prp.svg", "alt": "Three drawings: correct wiring, one device with its two fibres swapped, and a cable joining the two networks", "caption": "Correct wiring and the two classic mistakes."},
+  {"type": "text", "mark": "public", "md": "## Mistake 1: swapped fibres\n\nThe device's A port is plugged into LAN B, and the other way round. Everything seems to work, because both copies still arrive. The frames now carry the wrong letter, and PRP devices count that as an error.\n\nThe danger comes later. LAN B is down, and somebody pulls the fibre marked “B” to clean it. On this device, that was the one still working. Fix a swap when you find it."},
+  {"type": "text", "mark": "public", "md": "## Mistake 2: the networks are joined\n\nOne patch cable between a switch of LAN A and a switch of LAN B is enough. Frames now circulate through both networks and each port may carry double the load. Worse, the two networks fail together: a loop or a flood in one takes the other with it.\n\nIn a capture on one LAN you see frames with **both** letters. That should never happen."},
+  {"type": "example", "mark": "public", "title": "what a joined network does to the load", "steps": ["The relay's port carries six streams of 6.30 Mbit/s: **37.8 Mbit/s**, about 38 %", "With the networks joined, both copies can reach the same port: **75.6 Mbit/s**", "The limit is 60 Mbit/s"], "result": "A port that was comfortable is now far over the limit. A sudden doubling of the load is a strong hint."},
+  {"type": "check", "mark": "public", "q": "A capture taken on LAN A shows frames labelled A and frames labelled B. What do you look for?", "options": ["A cable or switch that joins LAN A and LAN B, or a swapped device", "A merging unit with a wrong sampling rate", "A missing grandmaster", "Nothing, PRP always does this"], "answer": 0, "why": "Each network should carry only its own letter. Frames from one device with the wrong letter point to a swap. Frames from many devices with both letters point to a connection between the networks."},
+  {"type": "text", "mark": "public", "md": "## The fault that nobody sees\n\nPRP hides the first failure. If LAN B dies and the alarm goes nowhere, the bay runs on LAN A alone, and the next failure takes out the protection. So:\n\n- **Bring the PRP alarm of every device** to somebody who reads it.\n- **Pull each fibre in turn** during commissioning. Check that nothing is lost and that the alarm appears.\n- **Devices with a single port** hang on one network only. Connect them through a redundancy box if they matter."},
+  {"type": "rule", "id": "tsync.ptp_clock_types"},
+  {"type": "check", "mark": "public", "q": "During commissioning you pull the LAN A fibre of the relay. Nothing is lost, and no alarm appears. Is the test passed?", "options": ["No. The redundancy works, but its failure would go unnoticed", "Yes, because no sample was lost", "Yes, alarms are not part of PRP", "No, because PRP should have switched over first"], "answer": 0, "why": "Half of the test is the alarm. Without it, the bay could run for a year on one network."},
+  {"type": "text", "mark": "internal", "editions": ["mine", "team"], "md": "## Where to read it on a SIPROTEC 5\n\nOpen the module's web page: **Communication Diagnostic > ETH-BD-2FO > Redundancy > PRP**. “WrongLan 10s” must read 0 on both channels of every publisher. Any other value means that a device has its fibres swapped.\n\nOur factory test also runs both networks one at a time for 5 minutes each, with a stream analyser watching for lost samples."},
+  {"type": "takeaway", "mark": "public", "id": "prp-1", "prompt": "If one of your two networks failed tonight, who would know tomorrow, and how?"}
+ ]
+}

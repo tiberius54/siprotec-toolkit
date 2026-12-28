@@ -1,0 +1,31 @@
+{
+ "id": "time-sync",
+ "mark": "public",
+ "title": "Time sync, and what blocks without it",
+ "summary": "Samples are only comparable if they were taken at the same instant. Learn how large a clock error matters, what the relay checks, and why losing GPS does not have to block protection.",
+ "minutes": 25,
+ "goals": [
+  "Explain why sampled values need a common clock",
+  "Turn a time error into a phase error",
+  "Tell “not synchronized” from “synchronized to a local clock”",
+  "Say which functions block when sync is lost"
+ ],
+ "blocks": [
+  {"type": "note", "mark": "public", "minutes": 3, "md": "Ask: does the process bus need to know what time it is? Most will say yes. The answer is no. It needs everybody to agree, and the correct time of day is a separate matter."},
+  {"type": "text", "mark": "public", "md": "## The problem that copper never had\n\nA conventional relay samples all its inputs with one clock, so the samples always belong together. In a process bus bay, each merging unit samples on its own. If their clocks disagree, the relay compares currents from two different instants and sees a difference that is not there."},
+  {"type": "figure", "mark": "public", "kind": "own", "src": "time-shift.svg", "alt": "Two identical sine waves. With equal clocks they overlap and the difference is zero. With clocks 1 ms apart, one is shifted by 21.6 degrees and a false difference appears", "caption": "The same load current at both ends of a protected object, at 60 Hz."},
+  {"type": "example", "mark": "public", "title": "what 1 ms does to a differential function", "steps": ["One cycle at 60 Hz is 16.67 ms, which is 360°", "1 ms is 360° × 60 × 0.001 = **21.6°**", "Two equal currents, 21.6° apart, leave a difference of 2 × sin(10.8°) = **0.37**", "With the 4 µs allowed for sampled values: **0.09°**, a difference below 0.2 %"], "result": "1 ms of clock error looks like a fault of 37 % of the load current. That is why sampled values need microseconds."},
+  {"type": "rule", "id": "tsync.accuracy_classes"},
+  {"type": "text", "mark": "public", "md": "## How the time gets there\n\n**PTP** (IEEE 1588) spreads the time over the same network. One clock is elected **grandmaster**. The switches measure how long they delay each time message and correct for it, and every device sets its clock to the result. The switches must support PTP. An ordinary office switch adds an unknown delay and ruins the accuracy."},
+  {"type": "text", "mark": "public", "md": "## The sync flag in every sample\n\nEach sampled-value message says how its publisher was synchronized:\n\n- **0:** not synchronized. The samples may have drifted.\n- **1:** synchronized to a local clock. All devices agree with each other, though perhaps not with world time.\n- **2:** synchronized to a clock traceable to world time, for example GPS."},
+  {"type": "check", "mark": "public", "q": "The GPS antenna fails. The grandmaster keeps running on its own oscillator, and the flag drops from 2 to 1. What does a differential function need to stay in service?", "options": ["Proof that all its streams follow the same grandmaster", "The flag back at 2", "A second antenna", "Nothing, the flag has no meaning"], "answer": 0, "why": "Differential protection needs its streams aligned with each other, not with world time. The flag 1 alone cannot prove that, because two devices could follow two different local clocks. The identity of the grandmaster in the stream closes that gap."},
+  {"type": "rule", "id": "sv.gmidentity"},
+  {"type": "rule", "id": "tsync.common_grandmaster"},
+  {"type": "text", "mark": "public", "md": "## What blocks, and what does not\n\n- Functions that **compare or add streams** (transformer, line and busbar differential, synchrocheck) block when the common clock is lost.\n- A function that uses **one stream only**, such as simple overcurrent, does not compare instants. How the relay treats it depends on its accepted-synchronization setting, so test it instead of assuming.\n- **Logs and fault records** go on with a wrong time of day. That hurts the analysis afterwards, not the protection."},
+  {"type": "check", "mark": "public", "q": "One merging unit reports flag 0, and the others report 2. Which function is affected first?", "options": ["The differential function that includes that merging unit", "Overcurrent functions fed by the other merging units", "The GOOSE trip of another bay", "The display of the station clock"], "answer": 0, "why": "The unsynchronized stream can no longer be compared with the others. Functions that do not use it carry on."},
+  {"type": "text", "mark": "public", "md": "## When the grandmaster comes back\n\nMost people test what happens when a grandmaster fails. The return deserves the same test: a clock that takes over again without first following the running one makes time jump."},
+  {"type": "rule", "id": "tsync.seamless_bmca"},
+  {"type": "text", "mark": "internal", "editions": ["mine", "team"], "md": "## In this lab\n\nThe 7SX85 feeds one function group from **two** process bus measuring points and adds them. If the samples lose their sync, every function in that group blocks, also plain overcurrent. That is why the walkthrough asks for a redundant grandmaster.\n\nPort F of the 6MU85 is a slave only: profile IEC 61850-9-3:2016, domain 0. Time settings > Time protocol 1 must also point to IEEE 1588 on that port (step 22)."},
+  {"type": "takeaway", "mark": "public", "id": "time-1", "prompt": "Which functions in a station you know combine measurements from more than one place? Those are the ones that depend on time sync."}
+ ]
+}
