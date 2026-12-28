@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 250" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#1b1b2b">
+<rect width="800" height="250" fill="#ffffff"/>
+<text x="40" y="34" font-size="16" font-weight="600">One frame: 164 bytes on the wire, 64 of them measurements</text>
+<g stroke="#ffffff" stroke-width="2"><rect x="40" y="60" width="211" height="64" fill="#000028"/><rect x="251" y="60" width="66" height="64" fill="#4a5a78"/><rect x="317" y="60" width="162" height="64" fill="#007a7a"/><rect x="479" y="60" width="281" height="64" fill="#8fd6d6"/></g>
+<g text-anchor="middle" font-size="18" font-weight="600"><text x="145" y="98" fill="#ffffff">48</text><text x="284" y="98" fill="#ffffff">15</text><text x="398" y="98" fill="#ffffff">37</text><text x="619" y="98">64</text></g>
+<g font-size="13"><text x="40" y="150" font-weight="600">Ethernet</text><text x="40" y="169">addresses, VLAN tag,</text><text x="40" y="187">PRP trailer, checksum,</text><text x="40" y="205">gap to the next frame</text>
+<text x="251" y="150" font-weight="600">Header</text><text x="251" y="169">stream</text><text x="251" y="187">address</text>
+<text x="326" y="150" font-weight="600">Sample details</text><text x="326" y="169">stream name, counter,</text><text x="326" y="187">revision, sync state,</text><text x="326" y="205">clock identity</text>
+<text x="488" y="150" font-weight="600">Measurements</text><text x="488" y="169">8 channels, each with</text><text x="488" y="187">4 bytes of value and</text><text x="488" y="205">4 bytes of quality</text></g>
+</svg>

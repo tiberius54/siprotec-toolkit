@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Course</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<a class="skip" href="#start" id="skip">Skip to content</a>
+<header class="top">
+  <button id="menu" class="icon" aria-label="Open menu" aria-expanded="false">☰</button>
+  <strong id="ctitle"></strong>
+  <span id="edition" class="tag"></span>
+  <span class="grow"></span>
+  <span id="clock" class="clock" hidden></span>
+  <input id="search" type="search" placeholder="Search the course" aria-label="Search the course">
+  <button id="present" aria-pressed="false">Present</button>
+  <button id="theme">Dark</button>
+</header>
+<div class="frame">
+  <nav id="nav" aria-label="Course"></nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div id="zoom" class="zoom" hidden role="dialog" aria-modal="true" aria-label="Picture"><button aria-label="Close picture">✕</button><img alt=""></div>
+<noscript>This course needs JavaScript. It makes no network requests.</noscript>
+<script type="application/json" id="course">/*COURSE*/</script>
+<script>/*LABS*/</script>
+<script>/*PLAYER*/</script>
+</body>
+</html>

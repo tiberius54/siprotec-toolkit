@@ -38,6 +38,9 @@
                                                   SV/GOOSE bandwidth and streams per port (60 % rule)
   knowledge fault-calc --z1 Z [--z2 Z] [--z0 Z] [--vf 1.0] [--zf 0] [--type all|3ph|slg|ll|llg] [--mva S --kv V]
                                                   fault currents from sequence impedances (pu, e.g. j0.14 or 0.01+j0.2)
+  course check <folder>                       check a training course and what each edition would refuse
+  course build <folder> [--edition mine|team|customer] [--names names.json] [--media folder] [--out page.html]
+                              one offline HTML page; the customer edition is refused if anything is not public
   setup-ai --client <claude-code|claude-desktop|codex|gemini|vscode|cursor|lmstudio|other> [--write]
                               connect an AI client to the toolkit's MCP server (and copy the workflow skills)
 """
@@ -556,6 +559,9 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["derive"] and len(argv) >= 3:
         cmd_derive(argv[1:])
         return 0
+    if argv[:1] == ["course"]:
+        from siprotec_toolkit.courses import cli
+        return cli.main(argv[1:])
     if argv[:1] == ["knowledge"] and len(argv) >= 2:
         return cmd_knowledge(argv[1:])
     if argv[:1] == ["manuals"] and len(argv) >= 3 and argv[1] in ("index", "search"):
