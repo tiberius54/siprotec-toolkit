@@ -9,6 +9,7 @@ dependencies = ["jsonschema>=4"]
 recorder = ["pillow>=10", "pynput>=1.7"]
 mcp = ["mcp>=2,<3"]
 manuals = ["pypdf>=4"]
+courses = ["pillow>=10"]
 digsi = ["pywinauto>=0.6.8; sys_platform == 'win32'"]
 all = ["pillow>=10", "pynput>=1.7", "mcp>=2,<3", "pypdf>=4", "pywinauto>=0.6.8; sys_platform == 'win32'"]
 dev = ["pytest>=8", "pillow>=10", "mcp>=2,<3", "pypdf>=4", "reportlab>=4"]
@@ -28,7 +29,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-siprotec_toolkit = ["knowledge/pack/*.json", "capture/*.json", "ui/*.html", "ui/*.js", "digsi/*.json", "agent/skills/*/SKILL.md"]
+siprotec_toolkit = ["knowledge/pack/*.json", "capture/*.json", "ui/*.html", "ui/*.js", "courses/*.json", "courses/*.html", "courses/*.css", "courses/*.js", "digsi/*.json", "agent/skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

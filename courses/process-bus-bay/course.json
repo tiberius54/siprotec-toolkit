@@ -1,0 +1,48 @@
+{
+ "schema_version": 1,
+ "id": "process-bus-bay",
+ "mark": "public",
+ "title": "Commission a process bus bay",
+ "summary": "Build and commission one protection bay in which a 6MU85 merging unit feeds a 7SX85 relay over Ethernet instead of copper.",
+ "audience": "Protection engineers and technicians who already work with DIGSI 5 and are new to process bus.",
+ "goals": [
+  "Configure a 6MU85 and a 7SX85 to work together",
+  "Size the network load before anything is ordered",
+  "Explain what blocks protection, and why",
+  "Find a fault in the path from the CT to the relay"
+ ],
+ "prerequisites": ["DIGSI 5 basics: projects, settings, routing and loading a device", "Overcurrent protection and CT basics"],
+ "lessons": [
+  {"title": "From copper to process bus"},
+  {"title": "The two devices and their ports"},
+  {"title": "Sampled values and network load", "file": "lessons/03-sampled-values.json"},
+  {"title": "GOOSE between relay and merging unit"},
+  {"title": "Time sync, and what blocks without it"},
+  {"title": "PRP: two networks and their wiring mistakes"},
+  {"title": "Test mode and simulation"},
+  {"title": "Commissioning checks before energizing"}
+ ],
+ "quiz": [
+  {"id": "q-sv-1", "mark": "public", "lesson": "sampled-values", "q": "Which change lowers the load of a sampled-value stream?", "options": ["Two samples per frame instead of one", "A longer stream name", "Adding a VLAN tag", "Doubling the sampling rate"], "answer": 0, "why": "Two samples share one set of packaging. A longer name, a VLAN tag and a higher rate all add bytes."},
+  {"id": "q-sv-2", "mark": "public", "lesson": "sampled-values", "q": "What does each channel in a frame carry besides its value?", "options": ["Its quality", "Its CT ratio", "Its trip threshold", "Its phase angle"], "answer": 0, "why": "Every value has 4 bytes of quality beside it, so the relay can reject a value it should not trust."},
+  {"id": "q-sv-3", "mark": "public", "lesson": "sampled-values", "q": "A commissioning colleague says: “We have two PRP networks, so I can put 12 streams of 6.3 Mbit/s on them.” What do you answer?", "options": ["No. Each network carries all 12, about 76 %", "Yes. That is about 38 % on each network", "Yes, if both networks use the same VLAN", "No. PRP allows only one stream"], "answer": 0, "why": "12 × 6.3 = 75.6 Mbit/s on each network. PRP copies the load, it does not share it."},
+  {"id": "q-sv-4", "mark": "public", "lesson": "sampled-values", "q": "A bay has 8 CT and 4 VT channels. How do you publish it with the least load?", "options": ["One IEC 61869-9 stream with 12 channels", "Two 9-2 LE streams", "Three 9-2 LE streams", "One 9-2 LE stream with 12 channels"], "answer": 0, "why": "9-2 LE is fixed at 8 channels, so it would need two streams. One flexible stream with 12 channels saves about 40 %."},
+  {"id": "q-sv-5", "mark": "public", "lesson": "sampled-values", "q": "A switch port to an HMI shows 45 % load, but the HMI subscribes to no sampled values. What do you suspect?", "options": ["The switch does not filter the streams to that port", "The HMI has a faulty network card", "The merging unit is sending double samples", "The time sync has failed"], "answer": 0, "why": "Sampled values are multicast. Without filtering, a switch copies them to every port in the VLAN."}
+ ],
+ "cards": [
+  {"id": "c-sv-1", "mark": "public", "front": "How do you calculate the load of a stream?", "back": "Bytes per frame × 8 × frames per second. Frames per second is the sampling rate divided by the samples per frame."},
+  {"id": "c-sv-2", "mark": "public", "front": "How many 9-2 LE streams at 4,800 Hz fit on a 100 Mbit/s port?", "back": "Nine. Each takes 6.30 Mbit/s, and the limit is 60 % of the port."},
+  {"id": "c-sv-3", "mark": "public", "front": "What does a fault do to sampled-value load?", "back": "Nothing. The rate and frame size are fixed. GOOSE traffic bursts instead."},
+  {"id": "c-sv-4", "mark": "public", "front": "Why does Siemens recommend one sample per frame at 4,800 Hz?", "back": "It tolerates a lost frame better. A single missing sample is interpolated."}
+ ],
+ "glossary": [
+  {"term": "9-2 LE", "mark": "public", "text": "The first widely used profile for sampled values: 8 channels, 4 currents and 4 voltages, one sample per frame."},
+  {"term": "ASDU", "mark": "public", "text": "One set of samples inside a frame. A frame with 2 ASDUs carries two samples of every channel."},
+  {"term": "GOOSE", "mark": "public", "text": "Event messages between devices, such as breaker positions and trips. They repeat quickly after a change, then slowly."},
+  {"term": "IEC 61869-9", "mark": "public", "text": "The newer standard for sampled values. The number of currents and voltages in a stream is flexible."},
+  {"term": "Merging unit (MU)", "mark": "public", "text": "The device beside the switchgear that measures CTs and VTs and publishes the samples on the network."},
+  {"term": "PRP", "mark": "public", "text": "Parallel Redundancy Protocol. Every frame travels over two separate networks, and the receiver keeps the first copy."},
+  {"term": "Sampled values (SV)", "mark": "public", "text": "Currents and voltages sent as a steady stream of numbers over Ethernet."},
+  {"term": "VLAN", "mark": "public", "text": "A separate logical network on the same switches. It decides which ports a stream can reach."}
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "id": "sampled-values",
+ "mark": "public",
+ "title": "Sampled values and network load",
+ "summary": "A merging unit turns currents and voltages into a steady flow of Ethernet frames. Work out how much of a port that flow takes, and you know how many streams fit before you order a switch.",
+ "minutes": 25,
+ "goals": [
+  "Explain what is inside a sampled-value frame",
+  "Calculate the load of a stream from its rate, channels and samples per frame",
+  "Decide how many streams fit on a 100 Mbit/s port",
+  "Choose between one and two samples per frame, and say what it costs"
+ ],
+ "blocks": [
+  {"type": "note", "mark": "public", "minutes": 5, "md": "Ask first: what happens to the network load when a fault multiplies the current by ten? Most people expect it to rise. Collect the guesses and come back to them at the first check question."},
+  {"type": "text", "mark": "public", "md": "## From copper to numbers\n\nIn a conventional bay, copper carries the CT and VT secondaries to the relay. In a process bus bay, the copper stops at the merging unit. It measures each channel thousands of times per second and publishes the results as **sampled values** (SV). The relay subscribes to that stream and protects the bay with the numbers it receives.\n\nThe relay now depends on the network the way it used to depend on the wiring. A stream that arrives late, or not at all, is the process bus version of an open circuit."},
+  {"type": "figure", "mark": "public", "kind": "own", "src": "bay.svg", "alt": "CTs and VTs wired to a 6MU85, which sends the same stream through LAN A and LAN B to a 7SX85", "caption": "The bay in this course. With PRP, the 7SX85 receives every frame twice, once from each network."},
+  {"type": "text", "mark": "public", "md": "## What is in a frame\n\nEach frame carries one or more samples of every channel. Every channel takes 8 bytes: 4 for the value and 4 for its quality. The quality tells the relay whether it may trust the value.\n\nThe classic stream is called **9-2 LE**. It always has 8 channels, 4 currents and 4 voltages, and one sample per frame. **IEC 61869-9** streams are flexible: you choose how many currents and voltages go in."},
+  {"type": "figure", "mark": "public", "kind": "own", "src": "frame.svg", "alt": "A 164 byte frame divided into 48 bytes Ethernet, 15 bytes header, 37 bytes sample details and 64 bytes measurements", "caption": "A frame with 8 channels, one sample and a 10-character stream name. More than half of it is packaging."},
+  {"type": "example", "mark": "public", "title": "load of one 9-2 LE stream at 4,800 Hz", "steps": [
+   "Bytes per frame: 48 + 15 + 37 + 64 = **164 bytes**",
+   "Frames per second: 4,800 samples ÷ 1 sample per frame = **4,800**",
+   "Load: 164 × 8 bits × 4,800 = **6.30 Mbit/s**",
+   "Room for sampled values on a 100 Mbit/s port: 60 % = **60 Mbit/s**",
+   "Streams that fit: 60 ÷ 6.30 = 9.5, rounded down"
+  ], "result": "9 streams fit. A tenth would take the port to 63 %."},
+  {"type": "text", "mark": "public", "md": "The other 40 % is not wasted. GOOSE messages come in bursts when something happens, and time synchronization and test traffic need room too. A fault is exactly when the network must not be full."},
+  {"type": "check", "mark": "public", "q": "A fault raises the current from 400 A to 12,000 A. What happens to the sampled-value load on the network?", "options": ["Nothing, the load stays the same", "It rises in proportion to the current", "It doubles, because quality bits are added", "It drops, because the merging unit saturates"], "answer": 0, "why": "The merging unit sends the same number of frames with the same number of bytes, whatever the current is. Only the numbers inside change. GOOSE behaves differently: it bursts when a status changes."},
+  {"type": "note", "mark": "public", "minutes": 8, "md": "Do lab task 1 together, then let people do tasks 2 and 3 on their own. Have them write the prediction down before pressing Reveal. In free play, ask who can break the port with the fewest streams."},
+  {"type": "lab", "mark": "public", "id": "port-load"},
+  {"type": "text", "mark": "public", "md": "## One sample per frame, or two?\n\nPutting two samples in one frame shares the packaging between them, so the load drops. The price is resilience: a lost frame now takes two samples with it."},
+  {"type": "load_table", "mark": "public", "rates": [[4000, 1], [4800, 1], [4800, 2], [14400, 6]], "caption": "8 channels, 10-character stream name, VLAN tag and PRP trailer, 100 Mbit/s port"},
+  {"type": "rule", "id": "pb.sample_rates"},
+  {"type": "check", "mark": "public", "q": "You inherit a design with 10 streams of 9-2 LE at 4,800 Hz on one 100 Mbit/s port. What is the best first move?", "options": ["Cut the load, or split the streams over two ports", "Leave it: 63 Mbit/s is less than 100", "Turn off the quality bits to save space", "Lower the VLAN priority of the streams"], "answer": 0, "why": "At 63 % the port is over the limit, so GOOSE bursts and time sync lose their margin. Fewer or leaner streams, or a second port, solve it. Priority changes who waits, not how much traffic there is. Quality is part of the stream and the relay needs it."},
+  {"type": "text", "mark": "public", "md": "## One flexible stream instead of two\n\nA bay with more than 8 channels needs two 9-2 LE streams, and each one brings its own packaging. A flexible stream carries all the channels in one frame."},
+  {"type": "rule", "id": "sv.61869_saves_load"},
+  {"type": "text", "mark": "public", "md": "## Where to look for the busiest port\n\n- **The merging unit's port** carries only the streams it publishes. It is rarely the problem.\n- **The relay's port** carries every stream the relay subscribes to. Busbar and transformer protection collect many, so check these first.\n- **Any port in the same VLAN** also receives streams it did not ask for, unless the switch filters them. An overloaded port on a device that uses none of the streams is the usual sign of missing filtering."},
+  {"type": "check", "mark": "public", "q": "The bay uses PRP, so there are two 100 Mbit/s networks. How much sampled-value load can the design carry?", "options": ["60 Mbit/s, because each network carries the full load", "120 Mbit/s, because the load is shared", "200 Mbit/s, because PRP has no limit", "30 Mbit/s, because every frame is sent twice"], "answer": 0, "why": "PRP sends a complete copy on each network, so either one can fail without losing a sample. Nothing is shared, and each network must carry everything on its own."},
+  {"type": "text", "mark": "internal", "editions": ["mine", "team"], "md": "## In DIGSI 5\n\nThe sampling rate is set per stream, before the station file is created: **IEC 61850 stations > 9-2 Merging unit stream settings > Sampling-rate config.** The lab bay uses an IEC 61869-9 stream with 8 channels, 4,800 Hz and 1 ASDU. ASDU is DIGSI's word for one sample in a frame."},
+  {"type": "figure", "mark": "internal", "editions": ["mine", "team"], "kind": "digsi", "src": "mu-stream-settings.png", "crop": [428, 94, 1084, 224], "alt": "DIGSI 5 table with one merging unit stream set to IEC 61869-9 and 4800 Hz, 1 ASDU", "caption": "DIGSI 5 V11, 9-2 Merging unit stream settings: 8 of 32 channels used, 4800 Hz, 1 ASDU."},
+  {"type": "text", "mark": "internal", "editions": ["mine", "team"], "md": "## In the toolkit\n\n`siprotec knowledge sv-load F4800S1I4U4 --link 100` gives the same figures as the lab. The Knowledge tab has the same calculator."},
+  {"type": "takeaway", "mark": "public", "id": "sv-load", "prompt": "Think of a bay you know. How many channels would its merging unit publish, and which port would fill up first?"}
+ ]
+}

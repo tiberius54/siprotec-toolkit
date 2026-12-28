@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1b1b2b">
+<rect width="800" height="300" fill="#ffffff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#007a7a"/></marker></defs>
+<g fill="none" stroke="#000028" stroke-width="1.5">
+<rect x="24" y="96" width="132" height="84" rx="6"/><rect x="224" y="96" width="140" height="84" rx="6"/><rect x="452" y="40" width="112" height="60" rx="6"/><rect x="452" y="176" width="112" height="60" rx="6"/><rect x="644" y="96" width="132" height="84" rx="6"/></g>
+<g text-anchor="middle"><text x="90" y="132" font-weight="600">CTs and VTs</text><text x="90" y="154" font-size="13">in the bay</text>
+<text x="294" y="132" font-weight="600">6MU85</text><text x="294" y="154" font-size="13">merging unit</text>
+<text x="508" y="66" font-weight="600">Switch</text><text x="508" y="85" font-size="13">LAN A</text><text x="508" y="202" font-weight="600">Switch</text><text x="508" y="221" font-size="13">LAN B</text>
+<text x="710" y="132" font-weight="600">7SX85</text><text x="710" y="154" font-size="13">protection</text></g>
+<path d="M156 138H222" stroke="#000028" stroke-width="3" fill="none"/><text x="189" y="126" font-size="13" text-anchor="middle">copper</text>
+<g stroke="#007a7a" stroke-width="3" fill="none"><path d="M364 122L450 72" marker-end="url(#a)"/><path d="M364 154L450 204" marker-end="url(#a)"/><path d="M564 72L642 122" marker-end="url(#a)"/><path d="M564 204L642 154" marker-end="url(#a)"/></g>
+<text x="508" y="144" text-anchor="middle" font-size="13" fill="#005f5f">the same stream</text><text x="508" y="161" text-anchor="middle" font-size="13" fill="#005f5f">on both networks</text>
+<text x="24" y="276" font-size="14">Sampled values leave the merging unit at a fixed rate, day and night, fault or no fault.</text>
+</svg>

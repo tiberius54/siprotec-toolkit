@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Course file or lesson file",
+  "description": "course.json holds the course; each lesson is its own file. A block with no mark is internal.",
+  "$defs": {
+    "mark": {"enum": ["public", "internal"]},
+    "editions": {"type": "array", "items": {"enum": ["mine", "team", "customer"]}, "minItems": 1, "uniqueItems": true},
+    "str": {"type": "string", "minLength": 1},
+    "choice": {
+      "required": ["q", "options", "answer", "why"],
+      "properties": {
+        "q": {"$ref": "#/$defs/str"},
+        "options": {"type": "array", "items": {"$ref": "#/$defs/str"}, "minItems": 2},
+        "answer": {"type": "integer", "minimum": 0},
+        "why": {"$ref": "#/$defs/str"}
+      }
+    },
+    "block": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"enum": ["text", "figure", "example", "table", "load_table", "check", "lab", "rule", "takeaway", "note"]},
+        "mark": {"$ref": "#/$defs/mark"},
+        "editions": {"$ref": "#/$defs/editions"}
+      },
+      "allOf": [
+        {"if": {"properties": {"type": {"const": "text"}}}, "then": {"required": ["md"]}},
+        {"if": {"properties": {"type": {"const": "note"}}}, "then": {"required": ["md"]}},
+        {"if": {"properties": {"type": {"const": "example"}}}, "then": {"required": ["title", "steps", "result"]}},
+        {"if": {"properties": {"type": {"const": "table"}}}, "then": {"required": ["head", "rows"]}},
+        {"if": {"properties": {"type": {"const": "load_table"}}}, "then": {"required": ["rates"]}},
+        {"if": {"properties": {"type": {"const": "check"}}}, "then": {"$ref": "#/$defs/choice"}},
+        {"if": {"properties": {"type": {"const": "lab"}}}, "then": {"required": ["id"], "properties": {"id": {"enum": ["port-load"]}}}},
+        {"if": {"properties": {"type": {"const": "rule"}}}, "then": {"required": ["id"]}},
+        {"if": {"properties": {"type": {"const": "takeaway"}}}, "then": {"required": ["id", "prompt"]}},
+        {"if": {"properties": {"type": {"const": "figure"}}}, "then": {
+          "required": ["src", "alt", "caption", "kind"],
+          "properties": {
+            "kind": {"enum": ["own", "digsi", "manual", "photo"]},
+            "approval": {"$ref": "#/$defs/str"},
+            "crop": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4}
+          }}}
+      ]
+    },
+    "lesson": {
+      "type": "object",
+      "required": ["id", "title", "summary", "minutes", "goals", "blocks"],
+      "properties": {
+        "id": {"$ref": "#/$defs/str"},
+        "minutes": {"type": "integer", "minimum": 1},
+        "goals": {"type": "array", "items": {"$ref": "#/$defs/str"}},
+        "blocks": {"type": "array", "items": {"$ref": "#/$defs/block"}, "minItems": 1}
+      }
+    },
+    "marked": {
+      "type": "object",
+      "properties": {"mark": {"$ref": "#/$defs/mark"}, "editions": {"$ref": "#/$defs/editions"}}
+    },
+    "course": {
+      "type": "object",
+      "required": ["schema_version", "id", "title", "summary", "audience", "goals", "lessons"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "id": {"type": "string", "pattern": "^[a-z0-9-]+$"},
+        "mark": {"$ref": "#/$defs/mark"},
+        "goals": {"type": "array", "items": {"$ref": "#/$defs/str"}},
+        "prerequisites": {"type": "array", "items": {"$ref": "#/$defs/str"}},
+        "lessons": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "required": ["title"],
+          "properties": {"title": {"$ref": "#/$defs/str"}, "file": {"$ref": "#/$defs/str"}}}},
+        "quiz": {"type": "array", "items": {"allOf": [{"$ref": "#/$defs/marked"}, {"$ref": "#/$defs/choice"}], "required": ["id", "lesson"]}},
+        "cards": {"type": "array", "items": {"allOf": [{"$ref": "#/$defs/marked"}], "required": ["id", "front", "back"]}},
+        "glossary": {"type": "array", "items": {"allOf": [{"$ref": "#/$defs/marked"}], "required": ["term", "text"]}}
+      }
+    }
+  }
+}

@@ -219,6 +219,27 @@ outside that use (for example ASU or Google training) leaves it out: run with
 share.json`, and run `siprotec knowledge share-check <folder>` on what you
 hand over.
 
+## Training courses
+
+A course is a folder in `courses/`: `course.json`, one JSON file per lesson and our own drawings.
+Building it gives one HTML file that works offline, keeps the learner's progress in the browser
+and makes no network requests.
+
+    siprotec course check courses/process-bus-bay
+    siprotec course build courses/process-bus-bay                      # data/courses/<id>/<id>_mine.html
+    siprotec course build courses/process-bus-bay --edition customer --names data/courses/names.json
+
+Editions: `mine` holds everything, `team` replaces the names in the names file (`{"Real name":
+"Station A"}`) and labels internal facts, `customer` holds public items only. Every block, quiz
+question and picture carries `"mark": "public"` or `"internal"`; no mark counts as internal. The
+customer build is refused, with a list, if anything internal is left, if a DIGSI screenshot, manual
+excerpt or photo has no `approval` text, or if the finished page contains a blocked name or wording
+from an internal rule. To leave an item out of an edition on purpose, list the others in its
+`editions`. The check cannot read text inside screenshots: look at each one before a page goes out.
+
+Screenshots live in `data/courses/<id>/media/`; a missing one shows as pending. Lab formulas in
+`courses/labs.js` are tested against `core/`. Pictures need `pip install -e .[courses]`.
+
 ## Use with any AI
 
 The toolkit works the same from Claude, OpenAI Codex, Gemini CLI, GitHub Copilot in VS Code, Cursor,
