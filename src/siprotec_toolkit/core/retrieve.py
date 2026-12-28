@@ -190,6 +190,19 @@ def unzip(path: Path, dest: Path) -> Path:
     return dest
 
 
+def _without_copies(folders: list[Path]) -> list[Path]:
+    """Drop copies of a download (an unpacked zip beside the original): same folder name, same files and sizes.
+    File names carry the retrieve time, so two different downloads never look the same. The shallowest one is kept."""
+    seen, out = set(), []
+    for d in sorted(folders, key=lambda f: len(f.parts)):
+        files = tuple(sorted((f.relative_to(d).as_posix(), f.stat().st_size) for f in d.rglob("*") if f.is_file()))
+        if files and (d.name, files) in seen:
+            continue
+        seen.add((d.name, files))
+        out.append(d)
+    return out
+
+
 def scan(path: str | Path, workdir: Path | None = None) -> list[Retrieve]:
     """Every device retrieve under a folder (or in a zip, unpacked into workdir), oldest first."""
     p = Path(str(path).strip().strip('"')).expanduser()
@@ -199,7 +212,7 @@ def scan(path: str | Path, workdir: Path | None = None) -> list[Retrieve]:
         p = unzip(p, workdir / p.stem)
     if not p.is_dir():
         raise ValueError(f"no such folder: {p}")
-    found = [read_device(f) for f in device_folders(p)]
+    found = [read_device(f) for f in _without_copies(device_folders(p))]
     if not found:
         raise ValueError(f"no SIPROTEC Tools device data under {p} (expected folders with a .tcf or COMFEDE log)")
     return sorted(found, key=lambda r: (r.time or datetime.min, r.name))

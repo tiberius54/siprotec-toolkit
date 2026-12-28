@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -108,6 +109,15 @@ def test_any_level_and_zip(tmp_path):
     (tmp_path / "empty").mkdir()
     with pytest.raises(ValueError, match="no SIPROTEC Tools device data"):
         rt.scan(tmp_path / "empty")
+
+
+def test_unpacked_copy_is_listed_once(tmp_path):
+    d = device(tmp_path)
+    shutil.copytree(d.parent, tmp_path / "export" / d.parent.name)
+    found = rt.scan(tmp_path)
+    assert [r.folder for r in found] == [d] and rt.history(found) == []
+    device(tmp_path, "2026-11-06T10-11-35")  # a later download of the same relay is not a copy
+    assert len(rt.scan(tmp_path)) == 2
 
 
 def test_zip_cannot_escape(tmp_path):
