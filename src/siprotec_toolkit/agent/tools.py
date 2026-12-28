@@ -618,6 +618,35 @@ def sv_load(streams: list[str] | None = None, link_mbps: float = 100.0, limit: f
     return out
 
 
+@tool("read", "Fault currents from sequence impedances", ("knowledge",))
+def fault_calc(z1: str, z2: str = "", z0: str = "", vf: str = "1", zf: str = "0", kind: str = "all",
+               mva: float = 0.0, kv: float = 0.0) -> dict:
+    """Shunt fault currents and voltages at the fault point (core/fault_calc.py, symmetrical components).
+    Impedances in per unit as text, e.g. "j0.1389" or "0.01+j0.2"; Z2 defaults to Z1; ground faults need Z0.
+    kind: all, 3ph, slg (A-G), ll (B-C) or llg (B-C-G). With mva and kv, currents are also given in amperes.
+    Use it to check whether a recorded fault current is plausible; it is not a short-circuit study."""
+    from siprotec_toolkit.core import fault_calc as fc
+
+    z1c = fc.parse_complex(z1)
+    z2c = fc.parse_complex(z2) if z2 else None
+    z0c = fc.parse_complex(z0) if z0 else None
+    vfc, zfc = fc.parse_complex(vf), fc.parse_complex(zf)
+    res = fc.all_faults(z1c, z2c, z0c, vfc, zfc) if kind == "all" else [fc.shunt_fault(kind, z1c, z2c, z0c, vfc, zfc)]
+    ib = fc.base_current(mva, kv) if mva and kv else None
+
+    def pol(x):
+        m, a = fc.polar(x)
+        d = {"pu": m, "deg": a}
+        if ib:
+            d["A"] = round(m * ib, 1)
+        return d
+
+    return {"base_current_A": round(ib, 2) if ib else None,
+            "faults": [{"type": r.kind, "name": r.name,
+                        "I0_I1_I2": [pol(x) for x in r.seq_i], "Ia_Ib_Ic": [pol(x) for x in r.phase_i],
+                        "Va_Vb_Vc": [{"pu": fc.polar(x)[0], "deg": fc.polar(x)[1]} for x in r.phase_v]} for r in res]}
+
+
 # ---- parity with the web UI --------------------------------------------------------------
 # Every web UI route and the tool that gives an AI the same function. None = page-only, with the reason.
 # tests/test_agent.py fails when a route is added without deciding this.

@@ -194,3 +194,16 @@ def test_sv_load_tool_and_route():
         json.dumps(j)
     finally:
         ws.close()
+
+
+def test_inbox_2026_12_28_entries():
+    from siprotec_toolkit.knowledge import pack
+
+    ids = {e.id: e for e in pack.load()}
+    for i in ("sipv.no_auto_failover", "sipv.csf", "sipv.ports", "modbus.addressing", "mv.switching_devices",
+              "test.evidence_not_inference", "prot.sequence_networks"):
+        assert i in ids, i
+    assert not ids["sipv.csf"].restricted and ids["prot.busbar_functions"].restricted
+    shared = {e.id for e in pack.load(share=True)}
+    assert "prot.sequence_networks" not in shared and "sipv.ports" in shared
+    assert [e.id for e in pack.find("CSF upload", topic="siprotec v")]

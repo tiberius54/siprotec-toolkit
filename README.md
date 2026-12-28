@@ -201,6 +201,14 @@ the AI tool `sv_load`.
     siprotec knowledge sv-load F4800S2I12U3:SMV_MU1_Stream1 F4800S2I8U3 --link 100
     siprotec knowledge sv-load --goose 208:1         # 208-byte GOOSE, 1 ms minimum time
 
+Fault currents from sequence impedances (symmetrical components, in
+`core/fault_calc.py`): three-phase, phase-to-ground, phase-to-phase and
+double phase-to-ground, with currents in amperes when you give the base. Use
+it to check whether a recorded fault current is plausible; it is not a
+short-circuit study. Also the AI tool `fault_calc`.
+
+    siprotec knowledge fault-calc --z1 j0.1389 --z2 j0.1456 --z0 j0.25 --vf 1.05 --mva 100 --kv 138
+
 Index the Resources folder next to the manuals for full-text search:
 `siprotec manuals index "C:\path\to\Resources"`.
 
