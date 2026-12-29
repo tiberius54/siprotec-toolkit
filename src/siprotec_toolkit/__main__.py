@@ -31,6 +31,8 @@
                               parse the Siemens PMS known-issue list into a local table (git-ignored)
   knowledge issues <file.teax | device-type version> [words] [--all]
                               known issues that may apply to a device (check each prerequisite)
+  knowledge advisories <file.teax | product version>   Siemens security advisories that apply (local table)
+  knowledge advisories --refresh                  update that table from the public Siemens feed
   knowledge rules [words] [--topic T] [--share]   rules, limits and procedures with their source
   knowledge export <out.json> [--internal]        write the pack; share copy by default
   knowledge share-check <folder>                  what must not leave our own use
@@ -293,6 +295,8 @@ def cmd_knowledge(argv: list[str]) -> int:
                 print(f"      prerequisite: {i.prerequisite}")
             print(f"      {h.why}" + (f"; remedy: {i.remedy}" if i.remedy else ""))
         return 0
+    if sub == "advisories":
+        return _advisories(rest)
     if sub == "rules":
         topic = _opt(rest, "--topic", "")
         share = True if "--share" in rest else None
@@ -320,6 +324,44 @@ def cmd_knowledge(argv: list[str]) -> int:
         return 1 if problems else 0
     print(__doc__)
     return 2
+
+
+def _advisories(rest: list[str]) -> int:
+    """siprotec knowledge advisories [--refresh] [<file.teax> | <product> <version>]"""
+    from siprotec_toolkit.agent.tools import security_advisories
+    from siprotec_toolkit.knowledge import advisories as adv
+
+    code = 0
+    if "--refresh" in rest:
+        rest = [a for a in rest if a != "--refresh"]
+        r = adv.refresh()
+        print(f"{r.total} advisories in the Siemens feed, {r.fetched} new or changed, {r.kept} name our products")
+        if r.failed:
+            print(f"could not read {', '.join(r.failed)}: run --refresh again")
+            code = 1
+        if not rest:
+            return code
+    if len(rest) == 1 and rest[0].lower().endswith((".teax", ".tea-x")):
+        res = security_advisories(teax_file=rest[0], limit=1000)
+    elif len(rest) >= 2:
+        res = security_advisories(" ".join(rest[:-1]), rest[-1], limit=1000)
+    else:
+        print("usage: knowledge advisories [--refresh] <file.teax | product version>")
+        return 2
+    if "error" in res:
+        print(res["error"])
+        return 1
+    print(f"{res['product']} {res['version']}: {res['affected']} affected, {res['to_check']} to check by hand "
+          f"(Siemens feed of {res['checked']})")
+    if res["note"]:
+        print(f"note: {res['note']}")
+    for h in res["advisories"]:
+        print(f"\n  [{h['status']}] {h['id']}  CVSS {h['cvss']}  {h['title']}\n      {h['product']}, {h['versions']}\n"
+              f"      fix: {'; '.join(h['fixes']) or 'no fix named'}")
+        for m in h["mitigations"]:
+            print(f"      mitigation: {m}")
+        print(f"      {h['url']}")
+    return code
 
 
 def _sv_load(rest: list[str]) -> int:

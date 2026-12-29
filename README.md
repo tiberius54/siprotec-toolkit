@@ -192,6 +192,15 @@ settings before calling it a cause.
     siprotec knowledge issues data\teax\device.teax differential
     siprotec knowledge issues 7UT85 V09.30.01
 
+Security advisories: which Siemens ProductCERT advisories cover a device and
+firmware version, with the fix or mitigation. `--refresh` reads the public feed
+into `data/knowledge/advisories.json`; the check itself is offline and sends
+nothing about your devices. MCP tool: `security_advisories`.
+
+    siprotec knowledge advisories --refresh
+    siprotec knowledge advisories 7SX85 V11.00
+    siprotec knowledge advisories RST2228 5.9.0
+
 Process bus load: Mbit/s per SV stream (VLAN tag and PRP trailer counted),
 streams per port within the 60 % rule, and GOOSE peak load. Stream types are
 IEC 61869-9 names, optionally with the svID. Also in the Knowledge tab and as

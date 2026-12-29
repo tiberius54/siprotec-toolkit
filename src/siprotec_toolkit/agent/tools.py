@@ -579,6 +579,37 @@ def known_issues(device_type: str = "", version: str = "", teax_file: str = "", 
                         "remedy": h.issue.remedy, "why": h.why} for h in shown]}
 
 
+@tool("read", "Security advisories for a device", ("knowledge",))
+def security_advisories(product: str = "", version: str = "", teax_file: str = "", limit: int = 30) -> dict:
+    """Siemens ProductCERT security advisories for a product and firmware version (e.g. "7SX85" "V11.00",
+    "RST2228" "5.9.0", "CP-8050" "V26.10"), or for the device in a TEA-X export. Works on the local table.
+    status "check" means the advisory leaves the product or version open: read it. No fixes listed means
+    Siemens names none; give the mitigations. Always cite the advisory ID and the date checked."""
+    from siprotec_toolkit.knowledge import advisories as adv
+
+    if teax_file:
+        from siprotec_toolkit.formats import teax_model
+        dev = teax_model.load(teax_file)
+        product, version = dev.device_type, dev.app_version
+    if not product or not version:
+        raise ValueError("give product and version, or teax_file")
+    table = adv.load()
+    if not table.checked:
+        return {"error": "no advisory table; run: siprotec knowledge advisories --refresh"}
+    hits = adv.match(product, version, table.advisories)
+    notes = [adv.age_note(table)]
+    if table.failed:
+        notes.append(f"could not read {', '.join(table.failed)}; the result may be incomplete")
+    if not adv.names_product(product, table.advisories):
+        notes.append(f"no advisory names {product}: check the spelling before calling it clear")
+    if len(hits) > limit:
+        notes.append(f"showing {limit} of {len(hits)}")
+    return _clean({"product": product, "version": version, "checked": table.checked,
+                   "affected": sum(h.status == "affected" for h in hits),
+                   "to_check": sum(h.status == "check" for h in hits),
+                   "note": "; ".join(n for n in notes if n), "advisories": [asdict(h) for h in hits[:limit]]})
+
+
 @tool("read", "Rules, limits and procedures", ("knowledge",))
 def knowledge_rules(query: str = "", topic: str = "", kind: str = "") -> list[dict]:
     """Rules, limits, code tables and test procedures from the knowledge pack, each with its source
